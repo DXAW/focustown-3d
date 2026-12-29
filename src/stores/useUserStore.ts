@@ -42,6 +42,12 @@ interface UserState {
   todayFortune: { badge: string; title: string; message: string; lucky: string } | null;
   journalEntries: Record<string, { mood: string; note: string; updatedAt: string }>;
   stickyNotes: { id: string; author: string; text: string; color: string; emoji: string; createdAt: string }[];
+  lastSyncedAt: string | null;
+  storageBackend: 'gcp_firestore' | 'supabase_postgres' | 'server_file' | 'local';
+  setSyncMeta: (meta: {
+    lastSyncedAt?: string | null;
+    storageBackend?: 'gcp_firestore' | 'supabase_postgres' | 'server_file' | 'local';
+  }) => void;
   completeOnboarding: (payload: {
     nickname: string;
     region: string;
@@ -72,6 +78,8 @@ interface UserState {
       petName: string;
       checkInDates: string[];
       lastCheckInDate: string;
+      claimedQuests: string[];
+      visitedThemes: ThemeId[];
       journalEntries: Record<string, { mood: string; note: string; updatedAt: string }>;
     }>;
   }) => void;
@@ -147,6 +155,13 @@ export const useUserStore = create<UserState>()(
       todayFortune: null,
       journalEntries: {},
       stickyNotes: DEFAULT_STICKY_NOTES,
+      lastSyncedAt: null,
+      storageBackend: 'server_file',
+      setSyncMeta: (meta) =>
+        set((prev) => ({
+          lastSyncedAt: meta.lastSyncedAt !== undefined ? meta.lastSyncedAt : prev.lastSyncedAt,
+          storageBackend: meta.storageBackend !== undefined ? meta.storageBackend : prev.storageBackend,
+        })),
       completeOnboarding: ({ nickname, region, statusTag, avatar, accountEmail, authMode, userId, authCreatedAt }) =>
         set((prev) => ({
           registered: true,
@@ -181,8 +196,13 @@ export const useUserStore = create<UserState>()(
           totalBeansEarned: 120,
           unlocked: DEFAULT_UNLOCKED,
           sessions: [],
+          lastCheckInDate: '',
+          checkInDates: [],
+          claimedQuests: [],
+          journalEntries: {},
           petBond: 10,
           petName: '小橘',
+          lastSyncedAt: null,
         }),
       setNickname: (nickname) => set({ nickname: nickname.slice(0, 12) || '深夜旅人' }),
       setRegion: (region) => set({ region }),

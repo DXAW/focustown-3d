@@ -35,15 +35,19 @@ interface TodoState {
   toggle: (id: string) => { justCompleted: boolean; needsReward: boolean };
   remove: (id: string) => void;
   clearDone: () => void;
+  hydrateTodos: (items?: TodoItem[], activePlan?: SavedStudyPlan | null) => void;
+  resetTodos: () => void;
 }
+
+const DEFAULT_TODOS: TodoItem[] = [
+  { id: 'todo-welcome', text: '选一个喜欢的座位，开启第一轮番茄钟', done: false, pomodoros: 1, minutes: 25 },
+];
 
 export const useTodoStore = create<TodoState>()(
   persist(
     (set, get) => ({
       open: false,
-      items: [
-        { id: 'todo-welcome', text: '选一个喜欢的座位，开启第一轮番茄钟', done: false, pomodoros: 1, minutes: 25 },
-      ],
+      items: DEFAULT_TODOS,
       activePlan: null,
       setOpen: (open) => set({ open }),
       add: (text, pomodoros = 1) => {
@@ -88,6 +92,12 @@ export const useTodoStore = create<TodoState>()(
       },
       remove: (id) => set({ items: get().items.filter((i) => i.id !== id) }),
       clearDone: () => set({ items: get().items.filter((i) => !i.done) }),
+      hydrateTodos: (items, activePlan) =>
+        set((prev) => ({
+          items: Array.isArray(items) && items.length ? items : prev.items,
+          activePlan: activePlan !== undefined ? activePlan : prev.activePlan,
+        })),
+      resetTodos: () => set({ items: DEFAULT_TODOS, activePlan: null }),
     }),
     { name: 'focustown-todos-v2', partialize: (s) => ({ items: s.items, activePlan: s.activePlan }) },
   ),

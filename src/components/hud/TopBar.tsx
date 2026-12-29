@@ -348,8 +348,9 @@ export function TopBar() {
                 await signOutAccount();
                 room.sitAt(null);
                 useUserStore.getState().logoutToGuest();
+                useTodoStore.getState().resetTodos();
                 room.setAuthOpen(true);
-                room.toast('已安全退出登录，可切换账号或重新登录 👋', '👋');
+                room.toast('已安全退出登录，可切换账号或微信重新登录 👋', '👋');
               }}
               title="退出登录"
               aria-label="退出登录"

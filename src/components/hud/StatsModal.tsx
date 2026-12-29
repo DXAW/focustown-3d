@@ -22,13 +22,23 @@ import {
   LogOut,
   Database,
   Sparkles,
+  Download,
+  Upload,
+  RefreshCw,
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts';
 import { useRoomStore } from '@/stores/useRoomStore';
 import { useUserStore } from '@/stores/useUserStore';
 import { useTimerStore } from '@/stores/useTimerStore';
+import { useTodoStore } from '@/stores/useTodoStore';
 import { THEME_NAMES } from '@/constants/shopItems';
-import { isCloudAuthEnabled, signOutAccount } from '@/lib/auth';
+import {
+  fetchStorageStatus,
+  isCloudAuthEnabled,
+  signOutAccount,
+  syncAccountSnapshot,
+  type StorageStatusInfo,
+} from '@/lib/auth';
 import { dayKey, formatMinutes, genRoomCode } from '@/lib/utils';
 import { playChime } from '@/lib/audioEngine';
 import type { ThemeId } from '@/types';
@@ -745,6 +755,152 @@ function SettingsTab() {
   const setRegion = useUserStore((s) => s.setRegion);
   const settings = useUserStore((s) => s.settings);
   const updateSettings = useUserStore((s) => s.updateSettings);
+  const accountEmail = useUserStore((s) => s.accountEmail);
+  const authMode = useUserStore((s) => s.authMode);
+  const lastSyncedAt = useUserStore((s) => s.lastSyncedAt);
+  const storageBackend = useUserStore((s) => s.storageBackend);
+
+  const [storageInfo, setStorageInfo] = useState<StorageStatusInfo | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void fetchStorageStatus().then((info) => {
+      setStorageInfo(info);
+      useUserStore.getState().setSyncMeta({ storageBackend: info.backend });
+    });
+  }, []);
+
+  const effectiveBackend = storageInfo?.backend ?? storageBackend ?? (isCloudAuthEnabled() ? 'supabase_postgres' : 'server_file');
+  const isGcpFirestore = effectiveBackend === 'gcp_firestore';
+  const isSupabaseCloud = effectiveBackend === 'supabase_postgres';
+  const isCloudPermanent = isGcpFirestore || isSupabaseCloud;
+  const lastSyncLabel = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : null;
+
+  const onManualSync = async () => {
+    const u = useUserStore.getState();
+    if (!u.accountEmail) {
+      useRoomStore.getState().setPanel(null);
+      useRoomStore.getState().setAuthOpen(true);
+      useRoomStore.getState().toast('请先使用微信或邮箱登录，即可同步到云端档案 💚', '💚');
+      return;
+    }
+    setSyncing(true);
+    const td = useTodoStore.getState();
+    const res = await syncAccountSnapshot(u.accountEmail, u.userId, {
+      nickname: u.nickname,
+      region: u.region,
+      statusTag: u.statusTag,
+      avatar: u.avatar,
+      beans: u.beans,
+      totalBeansEarned: u.totalBeansEarned,
+      unlocked: u.unlocked,
+      sessions: u.sessions,
+      books: u.books,
+      preferredTheme: u.preferredTheme,
+      petBond: u.petBond,
+      petName: u.petName,
+      checkInDates: u.checkInDates,
+      lastCheckInDate: u.lastCheckInDate,
+      claimedQuests: u.claimedQuests,
+      visitedThemes: u.visitedThemes,
+      journalEntries: u.journalEntries,
+      todos: td.items,
+      activePlan: td.activePlan,
+    });
+    setSyncing(false);
+    if (res.ok) {
+      u.setSyncMeta({
+        lastSyncedAt: res.updatedAt ?? new Date().toISOString(),
+        storageBackend: res.persistedTo ?? effectiveBackend,
+      });
+      useRoomStore
+        .getState()
+        .toast(
+          res.persistedTo === 'gcp_firestore'
+            ? '已同步至 GCP Cloud Firestore 永久云数据库 ✓'
+            : res.persistedTo === 'supabase_postgres'
+              ? '已同步至 Supabase 云端 PostgreSQL 数据库 ✓'
+              : '已同步至服务端持久化存储 ✓',
+          '☁️',
+        );
+    }
+  };
+
+  const onExportBackup = () => {
+    const u = useUserStore.getState();
+    const td = useTodoStore.getState();
+    const payload = {
+      app: 'FocusTown 3D',
+      version: 18,
+      exportedAt: new Date().toISOString(),
+      accountKey: u.accountEmail,
+      authMode: u.authMode,
+      snapshot: {
+        nickname: u.nickname,
+        region: u.region,
+        statusTag: u.statusTag,
+        avatar: u.avatar,
+        beans: u.beans,
+        totalBeansEarned: u.totalBeansEarned,
+        unlocked: u.unlocked,
+        sessions: u.sessions,
+        books: u.books,
+        preferredTheme: u.preferredTheme,
+        petBond: u.petBond,
+        petName: u.petName,
+        checkInDates: u.checkInDates,
+        lastCheckInDate: u.lastCheckInDate,
+        claimedQuests: u.claimedQuests,
+        visitedThemes: u.visitedThemes,
+        journalEntries: u.journalEntries,
+        todos: td.items,
+        activePlan: td.activePlan,
+      },
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `focustown-backup-${dayKey(new Date())}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    useRoomStore.getState().toast('已导出完整个人数据备份（JSON）💾', '💾');
+  };
+
+  const onImportBackup = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as { snapshot?: Record<string, unknown> };
+      const snap = parsed.snapshot;
+      if (!snap || typeof snap !== 'object') {
+        useRoomStore.getState().toast('备份文件格式不正确，请选择 FocusTown 导出的 JSON 文件', '⚠️');
+        return;
+      }
+      const u = useUserStore.getState();
+      u.hydrateAccount({
+        userId: u.userId,
+        accountEmail: u.accountEmail || 'backup@focustown.local',
+        authMode: u.authMode === 'guest' ? 'local' : u.authMode,
+        authCreatedAt: u.authCreatedAt || new Date().toISOString(),
+        snapshot: snap as Parameters<typeof u.hydrateAccount>[0]['snapshot'],
+      });
+      if (Array.isArray(snap.todos) || snap.activePlan !== undefined) {
+        useTodoStore
+          .getState()
+          .hydrateTodos(
+            snap.todos as Parameters<ReturnType<typeof useTodoStore.getState>['hydrateTodos']>[0],
+            snap.activePlan as Parameters<ReturnType<typeof useTodoStore.getState>['hydrateTodos']>[1],
+          );
+      }
+      playChime('complete');
+      useRoomStore.getState().toast('已从备份完整恢复专注记录、签到热力图、AI 计划与咖啡豆 ✨', '✨');
+    } catch {
+      useRoomStore.getState().toast('读取备份文件失败，请确认是有效的 JSON 文件', '⚠️');
+    }
+  };
 
   return (
     <div className="space-y-4 text-xs">
@@ -777,7 +933,7 @@ function SettingsTab() {
       </div>
 
       <div className="space-y-2 rounded-xl bg-black/25 p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
           <div>
             <div className="font-semibold text-cream-50">3D 画面质感档位</div>
             <div className="text-[11px] text-cream-200/65">电影高画质开启霓虹/壁炉辉光与柔影；手机端会自动平衡防发烫</div>
@@ -828,37 +984,104 @@ function SettingsTab() {
         />
       </div>
 
-      {/* 数据库存储状态与退出登录 / 切换账号 */}
+      {/* 微信登录、GCP Cloud Firestore 持久化状态与数据备份管理 */}
       <div className="space-y-2.5 rounded-xl bg-black/25 p-3.5 text-xs">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold text-cream-100">
             <Database className="h-4 w-4 text-amber-300" />
-            <span>数据存储与账号管理</span>
+            <span>微信登录与 GCP 数据持久化</span>
           </div>
-          <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-              isCloudAuthEnabled()
-                ? 'bg-emerald-400/20 text-emerald-200'
-                : 'bg-amber-400/20 text-amber-200'
-            }`}
-          >
-            {isCloudAuthEnabled() ? '☁️ Supabase 云端数据库已连接' : '💾 浏览器本地持久化存储'}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-full bg-[#07C160]/20 px-2 py-0.5 text-[10px] font-semibold text-[#5ef09b]">
+              {storageInfo?.wechatWebConfigured ? '💚 微信官方 OAuth 已接通' : '💚 微信三端持久化已就绪'}
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                isCloudPermanent ? 'bg-emerald-400/20 text-emerald-200' : 'bg-amber-400/20 text-amber-200'
+              }`}
+            >
+              {isGcpFirestore
+                ? '🔥 GCP Cloud Firestore 永久库'
+                : isSupabaseCloud
+                  ? '☁️ Supabase PostgreSQL 永久库'
+                  : '🖥️ 服务端实时持久化库'}
+            </span>
+          </div>
         </div>
-        <p className="text-[11px] leading-relaxed text-cream-200/70">
-          {isCloudAuthEnabled()
-            ? '当前已接入 Supabase Postgres 云端数据库，你的专注记录、签到、咖啡豆与手账会实时跨设备同步。'
-            : '当前运行在本机持久化模式（刷新浏览器不会丢失数据）；在 Cloud Run 环境变量填入 NEXT_PUBLIC_SUPABASE_URL 与 NEXT_PUBLIC_SUPABASE_ANON_KEY 即可零代码一键启用云端 Postgres 跨设备同步。'}
+
+        <p className="text-[11px] leading-relaxed text-cream-200/75">
+          {isGcpFirestore
+            ? `已自动免密直连 GCP Cloud Firestore（项目 ${storageInfo?.gcpProjectId ?? '当前 GCP 项目'} · 集合 focustown_accounts）：微信扫码、小程序与邮箱账号的全部咖啡豆、专注记录、签到热力图、每日手账与 AI 学习计划均已实时永久落库。`
+            : storageInfo?.gcpFirestoreHint
+              ? storageInfo.gcpFirestoreHint
+              : isSupabaseCloud
+                ? '已连接 Supabase PostgreSQL 云端数据库：微信扫码、小程序与邮箱账号的全量数据均已实时永久落库。'
+                : '已内置 GCP Cloud Firestore 零配置免密直连引擎：部署至 GCP Cloud Run 并在控制台创建 Firestore（Native 模式）数据库后即自动切入同机房永久存储；当前本地环境自动使用服务端持久化库。'}
         </p>
-        <div className="flex flex-wrap items-center gap-2 pt-1">
+
+        {accountEmail && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.05] px-2.5 py-1.5 text-[11px]">
+            <span className="text-cream-100">
+              当前账号：
+              <strong className="ml-1 text-amber-200">
+                {authMode === 'wechat' ? `💚 微信用户（${nickname}）` : accountEmail}
+              </strong>
+            </span>
+            <span className="font-mono text-[10px] text-emerald-300">
+              {lastSyncLabel ? `已同步 ${lastSyncLabel} ✓` : '自动同步已开启 ✓'}
+            </span>
+          </div>
+        )}
+
+        {/* 手动立即同步 + JSON 备份导出/导入 */}
+        <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+          <button
+            id="btn-manual-sync"
+            disabled={syncing}
+            onClick={() => void onManualSync()}
+            className="flex items-center justify-center gap-1 rounded-xl bg-emerald-400/15 py-2 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-400/25 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? '同步中...' : '立即同步'}
+          </button>
+          <button
+            id="btn-export-backup"
+            onClick={onExportBackup}
+            className="flex items-center justify-center gap-1 rounded-xl bg-white/10 py-2 text-[11px] font-semibold text-cream-100 transition hover:bg-white/18"
+          >
+            <Download className="h-3.5 w-3.5 text-amber-300" />
+            导出备份
+          </button>
+          <button
+            id="btn-import-backup"
+            onClick={() => importInputRef.current?.click()}
+            className="flex items-center justify-center gap-1 rounded-xl bg-white/10 py-2 text-[11px] font-semibold text-cream-100 transition hover:bg-white/18"
+          >
+            <Upload className="h-3.5 w-3.5 text-sky-300" />
+            导入恢复
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void onImportBackup(file);
+              e.target.value = '';
+            }}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <button
             onClick={() => {
               useRoomStore.getState().setPanel(null);
               useRoomStore.getState().setAuthOpen(true);
             }}
-            className="flex-1 rounded-xl bg-white/10 py-2 text-xs font-semibold text-cream-100 transition hover:bg-white/18"
+            className="flex-1 rounded-xl bg-[#07C160]/20 py-2 text-xs font-semibold text-[#75f5aa] transition hover:bg-[#07C160]/30"
           >
-            打开账号中心
+            微信登录 / 账号中心
           </button>
           <button
             id="btn-settings-logout"
@@ -867,8 +1090,9 @@ function SettingsTab() {
               useRoomStore.getState().setPanel(null);
               useRoomStore.getState().sitAt(null);
               useUserStore.getState().logoutToGuest();
+              useTodoStore.getState().resetTodos();
               useRoomStore.getState().setAuthOpen(true);
-              useRoomStore.getState().toast('已安全退出当前账号，可切换其他账号或重新注册登录 👋', '👋');
+              useRoomStore.getState().toast('已安全退出当前账号，可切换其他账号或微信重新登录 👋', '👋');
             }}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-500/20 py-2 text-xs font-bold text-rose-200 transition hover:bg-rose-500/35"
           >

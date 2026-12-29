@@ -70,3 +70,30 @@ create policy "Users manage own sessions" on focus_sessions for all using (auth.
 
 drop policy if exists "Users manage own books" on books;
 create policy "Users manage own books" on books for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- ==================== v17 统一账号与全量数据持久化表 ====================
+-- 支持「微信扫码登录 / 微信内授权 / 微信小程序 wx.login / 邮箱账号」全量档案跨设备持久化
+-- （包含咖啡豆、专注记录、签到热力图、每日手账、AI 学习计划、今日任务、虚拟书架、装扮与桌宠亲密度）
+create table if not exists focustown_accounts (
+  account_key text primary key,
+  user_id text not null,
+  provider text not null check (provider in ('wechat', 'email')),
+  email text,
+  wechat_openid text unique,
+  wechat_unionid text,
+  nickname text not null default '深夜旅人',
+  avatar_url text,
+  password_salt text,
+  password_hash text,
+  snapshot jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_focustown_accounts_openid on focustown_accounts (wechat_openid);
+create index if not exists idx_focustown_accounts_unionid on focustown_accounts (wechat_unionid);
+create index if not exists idx_focustown_accounts_updated on focustown_accounts (updated_at desc);
+
+-- 建议在 Cloud Run 配置 SUPABASE_SERVICE_ROLE_KEY（仅服务端访问，不暴露给浏览器）
+alter table focustown_accounts enable row level security;
+

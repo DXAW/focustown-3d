@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Dices,
@@ -17,9 +17,13 @@ import {
   Sparkles,
   QrCode,
   ArrowLeft,
+  RefreshCw,
+  Smartphone,
+  Loader2,
 } from 'lucide-react';
 import { useUserStore } from '@/stores/useUserStore';
 import { useRoomStore } from '@/stores/useRoomStore';
+import { useTodoStore } from '@/stores/useTodoStore';
 import { useSeatedOccupants } from '@/stores/selectors';
 import {
   DEFAULT_AVATAR,
@@ -34,10 +38,11 @@ import { playChime } from '@/lib/audioEngine';
 import {
   fetchWeChatStatus,
   isCloudAuthEnabled,
+  pullServerSession,
   signInAccount,
+  signInWeChatServer,
   signOutAccount,
   signUpAccount,
-  upsertWeChatAccount,
 } from '@/lib/auth';
 
 function WeChatIcon({ className = 'h-4 w-4' }: { className?: string }) {
@@ -82,6 +87,12 @@ export function OnboardingModal() {
   const [wechatPanel, setWechatPanel] = useState(false);
   const [wechatConfigured, setWechatConfigured] = useState(false);
   const [wxDemoName, setWxDemoName] = useState('微信旅人');
+  const [showQuickFallback, setShowQuickFallback] = useState(false);
+  const [qrTicket, setQrTicket] = useState<string | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qrScanUrl, setQrScanUrl] = useState<string | null>(null);
+  const [qrStatus, setQrStatus] = useState<'loading' | 'pending' | 'scanned' | 'confirmed' | 'cancelled' | 'expired'>('loading');
+  const [qrRemainingSec, setQrRemainingSec] = useState(300);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [nickname, setNickname] = useState(user.nickname);
@@ -92,6 +103,157 @@ export function OnboardingModal() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /** 向服务端申请一张真实可供手机微信「扫一扫」识别的动态二维码 */
+  const refreshWeChatQr = useCallback(async () => {
+    setQrStatus('loading');
+    setError(null);
+    try {
+      const res = await fetch('/api/auth/wechat/qr/create', { method: 'POST' });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        ticket?: string;
+        scanUrl?: string;
+        qrDataUrl?: string;
+        expiresAt?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.ticket || !data.qrDataUrl) {
+        setQrStatus('expired');
+        setError(data.error || '二维码生成失败，请点击重试');
+        return;
+      }
+      setQrTicket(data.ticket);
+      setQrDataUrl(data.qrDataUrl);
+      setQrScanUrl(data.scanUrl ?? null);
+      setQrRemainingSec(Math.max(60, Math.floor(((data.expiresAt ?? Date.now() + 300_000) - Date.now()) / 1000)));
+      setQrStatus('pending');
+    } catch {
+      setQrStatus('expired');
+      setError('网络繁忙，二维码加载失败');
+    }
+  }, []);
+
+  // 打开扫码面板时自动生成真二维码并开启 1.4 秒实时轮询（pending → scanned → confirmed → 自动核销登录）
+  useEffect(() => {
+    if (!wechatPanel) return;
+    if (!qrTicket) {
+      void refreshWeChatQr();
+      return;
+    }
+    if (qrStatus === 'expired' || qrStatus === 'cancelled' || qrStatus === 'confirmed') return;
+
+    let stopped = false;
+    const poll = async () => {
+      if (stopped || !qrTicket) return;
+      try {
+        const res = await fetch(`/api/auth/wechat/qr/poll?ticket=${encodeURIComponent(qrTicket)}`, { cache: 'no-store' });
+        if (!res.ok || stopped) return;
+        const data = (await res.json()) as {
+          status?: 'pending' | 'scanned' | 'confirmed' | 'cancelled' | 'expired' | 'claimed';
+          remainingSec?: number;
+        };
+        if (typeof data.remainingSec === 'number') setQrRemainingSec(data.remainingSec);
+        if (data.status === 'scanned') {
+          setQrStatus('scanned');
+        } else if (data.status === 'cancelled') {
+          setQrStatus('cancelled');
+        } else if (data.status === 'expired') {
+          setQrStatus('expired');
+        } else if (data.status === 'confirmed') {
+          setQrStatus('confirmed');
+          stopped = true;
+          // 手机已确认！立刻向服务端核销一次性 Ticket，写入 30 天 HttpOnly Cookie 并拉取 GCP 云端档案
+          const st = useUserStore.getState();
+          const td = useTodoStore.getState();
+          const claimRes = await fetch('/api/auth/wechat/qr/claim', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ticket: qrTicket,
+              guestSnapshot: {
+                region: st.region,
+                statusTag: st.statusTag,
+                avatar: st.avatar,
+                beans: st.beans,
+                totalBeansEarned: st.totalBeansEarned,
+                unlocked: st.unlocked,
+                sessions: st.sessions,
+                books: st.books,
+                preferredTheme: st.preferredTheme,
+                petBond: st.petBond,
+                petName: st.petName,
+                checkInDates: st.checkInDates,
+                lastCheckInDate: st.lastCheckInDate,
+                claimedQuests: st.claimedQuests,
+                visitedThemes: st.visitedThemes,
+                journalEntries: st.journalEntries,
+                todos: td.items,
+                activePlan: td.activePlan,
+              },
+            }),
+          });
+          const claimed = (await claimRes.json()) as {
+            ok?: boolean;
+            isNew?: boolean;
+            userId?: string;
+            accountKey?: string;
+            createdAt?: string;
+            persistedTo?: 'gcp_firestore' | 'supabase_postgres' | 'server_file';
+            snapshot?: Parameters<typeof st.hydrateAccount>[0]['snapshot'] & {
+              todos?: Parameters<typeof td.hydrateTodos>[0];
+              activePlan?: Parameters<typeof td.hydrateTodos>[1];
+            };
+          };
+          if (claimRes.ok && claimed.ok && claimed.userId && claimed.accountKey && claimed.createdAt) {
+            st.hydrateAccount({
+              userId: claimed.userId,
+              accountEmail: claimed.accountKey,
+              authMode: 'wechat',
+              authCreatedAt: claimed.createdAt,
+              snapshot: claimed.snapshot,
+            });
+            st.setSyncMeta({
+              lastSyncedAt: new Date().toISOString(),
+              storageBackend: claimed.persistedTo ?? 'server_file',
+            });
+            if (claimed.snapshot?.todos || claimed.snapshot?.activePlan !== undefined) {
+              td.hydrateTodos(claimed.snapshot.todos, claimed.snapshot.activePlan);
+            }
+            const room = useRoomStore.getState();
+            if (room.mySeat === null) room.sitAt(1);
+            room.setAuthOpen(false);
+            setWechatPanel(false);
+            setQrTicket(null);
+            playChime('complete');
+            const storeTag =
+              claimed.persistedTo === 'gcp_firestore'
+                ? 'GCP Firestore 云数据库'
+                : claimed.persistedTo === 'supabase_postgres'
+                  ? 'Supabase 云数据库'
+                  : '服务端持久库';
+            room.toast(
+              claimed.isNew
+                ? `手机微信扫码登录成功！欢迎「${claimed.snapshot?.nickname ?? '微信旅人'}」，已赠 80 豆并写入${storeTag} 💚`
+                : `手机微信扫码登录成功！「${claimed.snapshot?.nickname ?? '微信旅人'}」已从${storeTag}完整恢复全部档案 💚`,
+              '💚',
+            );
+          } else {
+            setQrStatus('expired');
+            setError('扫码凭证核销失败，请刷新二维码重试');
+          }
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    };
+
+    const timer = window.setInterval(() => void poll(), 1400);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [wechatPanel, qrTicket, qrStatus, refreshWeChatQr]);
+
   useEffect(() => {
     setHydrated(true);
     const st = useUserStore.getState();
@@ -101,10 +263,14 @@ export function OnboardingModal() {
     setStatusTag(st.statusTag || '看书');
     setAvatar(st.avatar ?? DEFAULT_AVATAR);
 
-    // 检测微信开放平台配置状态，并处理微信 OAuth 回调自动登录
+    // 检测微信开放平台配置状态，并自动恢复 30 天服务端持久化会话（微信 OAuth 回调 / 微信已登录 / 邮箱已登录）
     void (async () => {
-      const status = await fetchWeChatStatus();
+      const [status, server] = await Promise.all([fetchWeChatStatus(), pullServerSession()]);
       setWechatConfigured(status.configured);
+
+      if (server.storage) {
+        useUserStore.getState().setSyncMeta({ storageBackend: server.storage.backend });
+      }
 
       if (typeof window === 'undefined') return;
       const params = new URLSearchParams(window.location.search);
@@ -115,44 +281,37 @@ export function OnboardingModal() {
         window.history.replaceState({}, '', cleanUrl);
       }
 
-      if (wxFlag === 'success' && status.session) {
+      // 只要服务端存在已验签的 30 天登录态（微信 OAuth 回调或刷新页面后自动续期），即拉取最新全量持久化档案
+      if (server.authenticated && server.account) {
         const cur = useUserStore.getState();
-        const wxBonus = cur.authMode === 'guest' ? 80 : 0;
-        const record = upsertWeChatAccount({
-          openid: status.session.openid,
-          nickname: status.session.nickname,
-          snapshot: {
-            nickname: status.session.nickname,
-            region: cur.region || '🇨🇳',
-            statusTag: cur.statusTag || '看书',
-            avatar: cur.avatar ?? DEFAULT_AVATAR,
-            beans: cur.beans + wxBonus,
-            totalBeansEarned: cur.totalBeansEarned + wxBonus,
-            unlocked: cur.unlocked,
-            sessions: cur.sessions,
-            books: cur.books,
-            preferredTheme: cur.preferredTheme,
-            petBond: cur.petBond,
-            petName: cur.petName,
-          },
-        });
+        const acc = server.account;
+        const authMode: 'wechat' | 'supabase' | 'local' =
+          acc.provider === 'wechat'
+            ? 'wechat'
+            : server.storage?.backend === 'gcp_firestore' || server.storage?.backend === 'supabase_postgres'
+              ? 'supabase'
+              : 'local';
         cur.hydrateAccount({
-          userId: record.userId,
-          accountEmail: record.accountKey,
-          authMode: 'wechat',
-          authCreatedAt: record.createdAt,
-          snapshot: record.snapshot,
+          userId: acc.userId,
+          accountEmail: acc.accountKey,
+          authMode,
+          authCreatedAt: acc.createdAt,
+          snapshot: acc.snapshot,
         });
+        cur.setSyncMeta({
+          lastSyncedAt: acc.updatedAt,
+          storageBackend: server.storage?.backend ?? 'server_file',
+        });
+        if (acc.snapshot?.todos || acc.snapshot?.activePlan !== undefined) {
+          useTodoStore.getState().hydrateTodos(acc.snapshot.todos, acc.snapshot.activePlan);
+        }
         const room = useRoomStore.getState();
         if (room.mySeat === null) room.sitAt(1);
-        room.setAuthOpen(false);
-        playChime('complete');
-        room.toast(
-          record.isNew
-            ? `微信授权登录成功！欢迎「${record.snapshot.nickname}」，已赠 80 咖啡豆 ☕`
-            : `欢迎回来，${record.snapshot.nickname}（微信账号已自动同步）`,
-          '💚',
-        );
+        if (wxFlag === 'success') {
+          room.setAuthOpen(false);
+          playChime('complete');
+          room.toast(`微信授权登录成功！欢迎「${acc.nickname}」，已同步全部云端专注档案 💚`, '💚');
+        }
       } else if (wxFlag && wxFlag !== 'success') {
         setError('微信授权未完成或已取消，请重新扫码尝试');
       }
@@ -193,20 +352,20 @@ export function OnboardingModal() {
       window.location.href = '/api/auth/wechat/start';
       return;
     }
+    setQrTicket(null);
+    setShowQuickFallback(false);
     setWechatPanel(true);
   };
 
-  const onConfirmDemoWeChat = () => {
+  const onConfirmDemoWeChat = async () => {
     const cleanName = wxDemoName.trim().slice(0, 12) || nickname.trim() || '微信旅人';
+    setBusy(true);
+    setError(null);
     const st = useUserStore.getState();
+    const td = useTodoStore.getState();
     const wxBonus = st.authMode === 'guest' ? 80 : 0;
-    const demoOpenId = `demo_${Array.from(cleanName)
-      .map((c) => c.charCodeAt(0).toString(16))
-      .join('')
-      .slice(0, 16) || 'focustown'}`;
 
-    const record = upsertWeChatAccount({
-      openid: demoOpenId,
+    const record = await signInWeChatServer({
       nickname: cleanName,
       snapshot: {
         nickname: cleanName,
@@ -221,8 +380,17 @@ export function OnboardingModal() {
         preferredTheme: st.preferredTheme,
         petBond: st.petBond,
         petName: st.petName,
+        checkInDates: st.checkInDates,
+        lastCheckInDate: st.lastCheckInDate,
+        claimedQuests: st.claimedQuests,
+        visitedThemes: st.visitedThemes,
+        journalEntries: st.journalEntries,
+        todos: td.items,
+        activePlan: td.activePlan,
       },
     });
+    setBusy(false);
+
     user.hydrateAccount({
       userId: record.userId,
       accountEmail: record.accountKey,
@@ -230,12 +398,26 @@ export function OnboardingModal() {
       authCreatedAt: record.createdAt,
       snapshot: record.snapshot,
     });
+    user.setSyncMeta({
+      lastSyncedAt: new Date().toISOString(),
+      storageBackend: record.persistedTo,
+    });
+    if (record.snapshot.todos || record.snapshot.activePlan !== undefined) {
+      useTodoStore.getState().hydrateTodos(record.snapshot.todos, record.snapshot.activePlan);
+    }
+
     const seat = pickSeat();
+    const storeTag =
+      record.persistedTo === 'gcp_firestore'
+        ? 'GCP Firestore 云数据库'
+        : record.persistedTo === 'supabase_postgres'
+          ? 'Supabase 云数据库'
+          : '服务端持久库';
     finishSit(
       seat,
       record.isNew
-        ? `微信扫码登录成功！欢迎「${record.snapshot.nickname}」，已赠 80 咖啡豆并落座 ${seat + 1} 号位 💚`
-        : `微信账号「${record.snapshot.nickname}」已恢复全部专注档案 💚`,
+        ? `微信登录成功！欢迎「${record.snapshot.nickname}」，已赠 80 豆并写入${storeTag} 💚`
+        : `微信账号「${record.snapshot.nickname}」已从${storeTag}完整恢复全部数据 💚`,
     );
   };
 
@@ -245,6 +427,7 @@ export function OnboardingModal() {
     setBusy(true);
     const cleanName = nickname.trim() || '深夜旅人';
     const st = useUserStore.getState();
+    const td = useTodoStore.getState();
     const res = await signUpAccount({
       email,
       password,
@@ -253,7 +436,7 @@ export function OnboardingModal() {
         region,
         statusTag,
         avatar,
-        beans: st.beans + (st.authMode === 'guest' ? 80 : 0), // 注册赠送 80 咖啡豆新人礼
+        beans: st.beans + (st.authMode === 'guest' ? 80 : 0),
         totalBeansEarned: st.totalBeansEarned + (st.authMode === 'guest' ? 80 : 0),
         unlocked: st.unlocked,
         sessions: st.sessions,
@@ -261,6 +444,13 @@ export function OnboardingModal() {
         preferredTheme: st.preferredTheme,
         petBond: st.petBond,
         petName: st.petName,
+        checkInDates: st.checkInDates,
+        lastCheckInDate: st.lastCheckInDate,
+        claimedQuests: st.claimedQuests,
+        visitedThemes: st.visitedThemes,
+        journalEntries: st.journalEntries,
+        todos: td.items,
+        activePlan: td.activePlan,
       },
     });
     setBusy(false);
@@ -279,12 +469,16 @@ export function OnboardingModal() {
       userId: res.session.userId,
       authCreatedAt: res.session.createdAt,
     });
+    user.setSyncMeta({
+      lastSyncedAt: new Date().toISOString(),
+      storageBackend: res.persistedTo ?? 'server_file',
+    });
     const seat = pickSeat();
     finishSit(
       seat,
       res.needsEmailConfirm
         ? `注册成功！验证邮件已发往 ${res.session.email}，已赠 80 咖啡豆并落座 ${seat + 1} 号位`
-        : `欢迎加入 FocusTown！「${cleanName}」注册成功，获赠 80 咖啡豆 ☕`,
+        : `欢迎加入 FocusTown！「${cleanName}」注册成功并已开启数据持久化 ☕`,
     );
   };
 
@@ -305,8 +499,15 @@ export function OnboardingModal() {
       authCreatedAt: res.session.createdAt,
       snapshot: res.snapshot,
     });
+    user.setSyncMeta({
+      lastSyncedAt: new Date().toISOString(),
+      storageBackend: res.persistedTo ?? 'server_file',
+    });
+    if (res.snapshot?.todos || res.snapshot?.activePlan !== undefined) {
+      useTodoStore.getState().hydrateTodos(res.snapshot.todos, res.snapshot.activePlan);
+    }
     const seat = pickSeat();
-    finishSit(seat, `欢迎回来，${res.snapshot?.nickname ?? user.nickname}！已恢复你的全部专注档案 ☕`);
+    finishSit(seat, `欢迎回来，${res.snapshot?.nickname ?? user.nickname}！已从服务端恢复全部专注档案 ☕`);
   };
 
   const onGuestTrial = () => {
@@ -327,6 +528,7 @@ export function OnboardingModal() {
     await signOutAccount();
     useRoomStore.getState().sitAt(null);
     user.logoutToGuest();
+    useTodoStore.getState().resetTodos();
     setEmail('');
     setPassword('');
     setWechatPanel(false);
@@ -442,12 +644,15 @@ export function OnboardingModal() {
               </button>
             </div>
           ) : wechatPanel ? (
-            /* 情况 B-1：微信扫码登录面板（未配置正式开放平台密钥时提供完整可视化扫码交互体验） */
-            <div className="space-y-4">
+            /* 情况 B-1：真手机微信扫一扫登录面板（实时动态二维码 + 4 状态联动 + GCP 云端持久化） */
+            <div className="space-y-3.5">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setWechatPanel(false)}
+                  onClick={() => {
+                    setWechatPanel(false);
+                    setQrTicket(null);
+                  }}
                   className="rounded-xl bg-white/10 p-1.5 text-cream-100 hover:bg-white/20"
                   aria-label="返回"
                 >
@@ -458,44 +663,155 @@ export function OnboardingModal() {
                   <h2 className="text-base font-extrabold text-cream-50">微信扫码登录</h2>
                 </div>
                 <span className="ml-auto rounded-full bg-[#07C160]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#7ef2ab]">
-                  演示模式
+                  手机微信扫一扫
                 </span>
               </div>
 
-              <div className="flex flex-col items-center rounded-2xl bg-white/95 p-5 text-night-900 shadow-inner">
-                <div className="relative flex h-40 w-40 items-center justify-center rounded-2xl border-2 border-[#07C160]/30 bg-white p-3">
-                  <QrCode className="h-32 w-32 text-slate-800" strokeWidth={1.5} />
-                  <div className="absolute flex h-9 w-9 items-center justify-center rounded-xl bg-[#07C160] text-white shadow-md">
-                    <WeChatIcon className="h-5 w-5" />
-                  </div>
+              <div className="flex flex-col items-center rounded-2xl bg-white/95 p-4 text-night-900 shadow-inner">
+                <div className="relative flex h-[212px] w-[212px] items-center justify-center overflow-hidden rounded-2xl border-2 border-[#07C160]/35 bg-white p-2 shadow-sm">
+                  {qrStatus === 'loading' || !qrDataUrl ? (
+                    <div className="flex flex-col items-center gap-2 text-xs text-slate-500">
+                      <Loader2 className="h-8 w-8 animate-spin text-[#07C160]" />
+                      <span>正在生成安全登录码...</span>
+                    </div>
+                  ) : (
+                    <>
+                      {/* 真实可被手机微信「扫一扫」识别的标准二维码 */}
+                      <img
+                        id="img-wechat-qr"
+                        src={qrDataUrl}
+                        alt="微信扫码登录 FocusTown 3D"
+                        data-scan-url={qrScanUrl ?? ''}
+                        className={`h-full w-full rounded-lg object-contain transition ${
+                          qrStatus === 'scanned' || qrStatus === 'expired' || qrStatus === 'cancelled'
+                            ? 'opacity-20 blur-[2px]'
+                            : 'opacity-100'
+                        }`}
+                      />
+                      {/* 中心微标（尺寸克制，不影响任何手机扫码容错率） */}
+                      {qrStatus === 'pending' && (
+                        <div className="pointer-events-none absolute flex h-8 w-8 items-center justify-center rounded-lg bg-[#07C160] text-white shadow-md ring-2 ring-white">
+                          <WeChatIcon className="h-4 w-4" />
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {/* 状态遮罩：手机已扫码，等待确认 */}
+                  {qrStatus === 'scanned' && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/88 px-3 text-center">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#07C160]/15 text-[#07C160]">
+                        <Smartphone className="h-6 w-6 animate-pulse" />
+                      </div>
+                      <p className="mt-2 text-xs font-extrabold text-emerald-800">手机微信已扫码</p>
+                      <p className="mt-0.5 text-[11px] text-slate-600">请在手机上点击「确认登录电脑端」</p>
+                    </div>
+                  )}
+
+                  {/* 状态遮罩：已确认，正在自动拉取档案 */}
+                  {qrStatus === 'confirmed' && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/92 px-3 text-center">
+                      <Loader2 className="h-8 w-8 animate-spin text-[#07C160]" />
+                      <p className="mt-2 text-xs font-extrabold text-emerald-800">已确认！正在同步云端档案...</p>
+                    </div>
+                  )}
+
+                  {/* 状态遮罩：过期或取消 */}
+                  {(qrStatus === 'expired' || qrStatus === 'cancelled') && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/92 px-3 text-center">
+                      <p className="text-xs font-bold text-slate-700">
+                        {qrStatus === 'cancelled' ? '手机端已取消登录' : '二维码已过期'}
+                      </p>
+                      <button
+                        id="btn-refresh-wechat-qr"
+                        type="button"
+                        onClick={() => void refreshWeChatQr()}
+                        className="mt-2.5 inline-flex items-center gap-1 rounded-xl bg-[#07C160] px-3.5 py-1.5 text-xs font-bold text-white shadow hover:bg-[#06ad56]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        刷新二维码
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <p className="mt-3 text-xs font-bold text-slate-700">请使用手机微信「扫一扫」安全登录 FocusTown</p>
-                <p className="mt-1 text-center text-[11px] text-slate-500">
-                  已内置完整微信开放平台 OAuth 2.0 接口；填入 <code className="rounded bg-slate-200 px-1">WECHAT_APP_ID</code> 后自动拉起官方真码
+
+                <div className="mt-3 flex items-center gap-2 text-xs font-bold text-slate-800">
+                  <QrCode className="h-4 w-4 text-[#07C160]" />
+                  <span>打开手机微信「扫一扫」，扫描上方二维码</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
+                  <span>
+                    有效期 {String(Math.floor(qrRemainingSec / 60)).padStart(2, '0')}:
+                    {String(qrRemainingSec % 60).padStart(2, '0')}
+                  </span>
+                  <span>·</span>
+                  <button
+                    type="button"
+                    onClick={() => void refreshWeChatQr()}
+                    className="inline-flex items-center gap-0.5 font-semibold text-[#07C160] hover:underline"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    换一张码
+                  </button>
+                </div>
+                <p className="mt-1.5 text-center text-[10px] text-slate-400">
+                  首次扫码送 80 咖啡豆 · 手机确认后电脑端 1 秒自动登录并同步 GCP 云端档案
                 </p>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-cream-200/85">微信授权昵称（演示可自定义）</label>
-                <input
-                  id="input-wechat-demo-name"
-                  value={wxDemoName}
-                  onChange={(e) => setWxDemoName(e.target.value)}
-                  maxLength={12}
-                  placeholder="输入微信昵称..."
-                  className="w-full rounded-xl bg-white/10 px-3 py-2 text-sm text-cream-50 outline-none ring-1 ring-white/15 focus:ring-[#07C160]"
-                />
-              </div>
+              {error && (
+                <div className="rounded-xl bg-rose-500/15 px-3 py-2 text-xs text-rose-200 ring-1 ring-rose-400/30">
+                  {error}
+                </div>
+              )}
 
-              <button
-                id="btn-wechat-demo-confirm"
-                type="button"
-                onClick={onConfirmDemoWeChat}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#07C160] py-3 text-sm font-extrabold text-white shadow-lg transition hover:bg-[#06ad56] active:scale-[0.99]"
-              >
-                <WeChatIcon className="h-4 w-4" />
-                模拟微信扫码确认登录（送 80 豆）
-              </button>
+              {wechatConfigured && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.href = '/api/auth/wechat/start';
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#07C160] py-2.5 text-xs font-extrabold text-white transition hover:bg-[#06ad56]"
+                >
+                  <WeChatIcon className="h-4 w-4" />
+                  跳转微信开放平台官方授权页
+                </button>
+              )}
+
+              {/* 手边无手机时的本机快捷微信登录折叠入口 */}
+              <div className="rounded-xl bg-white/[0.04] px-3 py-2">
+                <button
+                  id="btn-toggle-wechat-quick"
+                  type="button"
+                  onClick={() => setShowQuickFallback((v) => !v)}
+                  className="flex w-full items-center justify-between text-[11px] text-cream-200/70 hover:text-cream-50"
+                >
+                  <span>手边没拿手机？使用本机微信昵称快捷登录</span>
+                  <span className="text-[#6ef0a4]">{showQuickFallback ? '收起' : '展开'}</span>
+                </button>
+                {showQuickFallback && (
+                  <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
+                    <input
+                      id="input-wechat-demo-name"
+                      value={wxDemoName}
+                      onChange={(e) => setWxDemoName(e.target.value)}
+                      maxLength={12}
+                      placeholder="输入微信昵称..."
+                      className="w-full rounded-xl bg-white/10 px-3 py-2 text-xs text-cream-50 outline-none ring-1 ring-white/15 focus:ring-[#07C160]"
+                    />
+                    <button
+                      id="btn-wechat-demo-confirm"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void onConfirmDemoWeChat()}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#07C160]/90 py-2 text-xs font-bold text-white transition hover:bg-[#07C160] disabled:opacity-60"
+                    >
+                      <WeChatIcon className="h-3.5 w-3.5" />
+                      {busy ? '正在登录并同步...' : '确认快捷登录（送 80 豆）'}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           ) : (
             /* 情况 B：首次入镇或游客升级 → 商用注册 / 登录表单 */

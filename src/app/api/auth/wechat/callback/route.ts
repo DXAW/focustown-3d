@@ -1,18 +1,23 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import {
+  AUTH_SESSION_COOKIE,
   getWeChatConfig,
   resolveSiteOrigin,
+  signUnifiedSession,
   signWeChatSession,
   WX_SESSION_COOKIE,
   WX_STATE_COOKIE,
+  type UnifiedSessionPayload,
   type WeChatSessionPayload,
 } from '@/lib/wechatSession';
+import { getPersistedAccount, makeDefaultSnapshot, savePersistedAccount } from '@/lib/serverStore';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * 微信 OAuth 2.0 回调：校验 state → 换取 access_token & openid → 拉取微信昵称头像 → 写入签名 HttpOnly Cookie 并回到自习室
+ * 微信 OAuth 2.0 回调：校验 state → 换取 openid/unionid → 拉取微信昵称头像 →
+ * 写入/合并服务端持久化账号库（Supabase Postgres / 服务端持久库） → 签发 30 天 HttpOnly Cookie
  */
 export async function GET(request: Request) {
   const cfg = getWeChatConfig();
@@ -51,28 +56,63 @@ export async function GET(request: Request) {
       if (infoData.nickname) nickname = infoData.nickname.slice(0, 12);
       if (infoData.headimgurl) avatarUrl = infoData.headimgurl;
     } catch {
-      // 用户信息拉取失败时保留默认昵称，不阻断登录
+      // 用户信息拉取失败时保留默认昵称
     }
 
-    const payload: WeChatSessionPayload = {
+    const identityKey = tokenData.unionid || tokenData.openid;
+    const accountKey = `wx:${identityKey}`;
+    const nowIso = new Date().toISOString();
+    const existing = await getPersistedAccount(accountKey);
+    const userId = existing?.userId || `wx_${identityKey.slice(-10)}`;
+
+    if (!existing) {
+      await savePersistedAccount({
+        accountKey,
+        userId,
+        provider: 'wechat',
+        wechatOpenId: tokenData.openid,
+        wechatUnionId: tokenData.unionid ?? null,
+        nickname,
+        avatarUrl: avatarUrl ?? null,
+        snapshot: makeDefaultSnapshot(nickname),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    const exp = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    const wxPayload: WeChatSessionPayload = {
       openid: tokenData.openid,
       unionid: tokenData.unionid,
-      nickname,
-      avatarUrl,
-      createdAt: new Date().toISOString(),
-      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+      nickname: existing?.snapshot?.nickname || nickname,
+      avatarUrl: avatarUrl ?? existing?.avatarUrl ?? undefined,
+      createdAt: existing?.createdAt || nowIso,
+      exp,
+    };
+    const unifiedPayload: UnifiedSessionPayload = {
+      accountKey,
+      userId,
+      provider: 'wechat',
+      nickname: wxPayload.nickname,
+      openid: tokenData.openid,
+      unionid: tokenData.unionid,
+      avatarUrl: wxPayload.avatarUrl,
+      createdAt: wxPayload.createdAt,
+      exp,
     };
 
-    const signed = signWeChatSession(payload, cfg.sessionSecret);
-    const res = NextResponse.redirect(`${origin}/?wx_login=success`);
-    res.cookies.delete(WX_STATE_COOKIE);
-    res.cookies.set(WX_SESSION_COOKIE, signed, {
+    const cookieOpts = {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: 'lax' as const,
       secure: origin.startsWith('https://'),
       path: '/',
       maxAge: 30 * 24 * 60 * 60,
-    });
+    };
+
+    const res = NextResponse.redirect(`${origin}/?wx_login=success`);
+    res.cookies.delete(WX_STATE_COOKIE);
+    res.cookies.set(WX_SESSION_COOKIE, signWeChatSession(wxPayload, cfg.sessionSecret), cookieOpts);
+    res.cookies.set(AUTH_SESSION_COOKIE, signUnifiedSession(unifiedPayload, cfg.sessionSecret), cookieOpts);
     return res;
   } catch {
     return NextResponse.redirect(`${origin}/?wx_login=network_error`);

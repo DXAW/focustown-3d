@@ -1,11 +1,13 @@
 'use client';
 /**
- * 商用级用户认证与账号数据同步层
- * - 若配置了 NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY：自动走 Supabase Auth（邮箱注册/登录）与 Postgres profiles 云端跨设备同步
- * - 若尚未配置云端密钥：自动降级为安全的浏览器本地多账号库（SHA-256 加盐哈希密码），支持多用户注册、登录、切换账号、退出并保留全部咖啡豆与装扮数据
+ * 商用级统一用户认证与全量数据持久化层 (v17)
+ * - 支持：微信扫码登录（开放平台 OAuth 2.0 + 服务端持久化体验登录）、微信内一键授权、邮箱账号注册/登录
+ * - 统一读写服务端持久化接口（/api/user/sync → Supabase PostgreSQL `focustown_accounts` 或服务端持久库），
+ *   同时保留浏览器本地多账号加密缓存作为离线兜底，确保刷新/退出/换设备零丢失。
  */
 import { getSupabase } from '@/lib/supabase';
 import type { AvatarConfig, BookItem, FocusSessionRecord, ThemeId } from '@/types';
+import type { SavedStudyPlan, TodoItem } from '@/stores/useTodoStore';
 import { uid } from '@/lib/utils';
 
 export interface AccountSnapshot {
@@ -21,13 +23,35 @@ export interface AccountSnapshot {
   preferredTheme: ThemeId;
   petBond: number;
   petName: string;
+  checkInDates?: string[];
+  lastCheckInDate?: string;
+  claimedQuests?: string[];
+  visitedThemes?: ThemeId[];
+  journalEntries?: Record<string, { mood: string; note: string; updatedAt: string }>;
+  todos?: TodoItem[];
+  activePlan?: SavedStudyPlan | null;
 }
 
 export interface AuthSession {
   userId: string;
   email: string;
-  provider: 'supabase' | 'local';
+  provider: 'supabase' | 'local' | 'wechat';
   createdAt: string;
+}
+
+export type ClientStorageBackend = 'gcp_firestore' | 'supabase_postgres' | 'server_file' | 'local';
+
+export interface StorageStatusInfo {
+  backend: ClientStorageBackend;
+  gcpDetected?: boolean;
+  gcpProjectId?: string | null;
+  gcpFirestoreReady?: boolean;
+  gcpFirestoreDatabase?: string;
+  gcpFirestoreHint?: string | null;
+  supabaseConfigured: boolean;
+  supabaseServiceRole: boolean;
+  wechatWebConfigured: boolean;
+  wechatMiniConfigured: boolean;
 }
 
 interface LocalAccountRecord {
@@ -58,7 +82,6 @@ async function hashPassword(password: string, salt: string): Promise<string> {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // 非 HTTPS 环境下确定性退回哈希
   let h = 2166136261;
   for (let i = 0; i < input.length; i++) {
     h ^= input.charCodeAt(i);
@@ -86,48 +109,114 @@ function writeLocalVault(vault: Record<string, LocalAccountRecord>) {
   }
 }
 
+function mirrorLocalVault(accountKey: string, userId: string, createdAt: string, snapshot: AccountSnapshot) {
+  const vault = readLocalVault();
+  const prev = vault[accountKey];
+  vault[accountKey] = {
+    userId,
+    email: accountKey,
+    salt: prev?.salt || 'server_synced',
+    passwordHash: prev?.passwordHash || 'server_synced',
+    createdAt: prev?.createdAt || createdAt,
+    snapshot,
+  };
+  writeLocalVault(vault);
+}
+
+export async function fetchStorageStatus(): Promise<StorageStatusInfo> {
+  try {
+    const res = await fetch('/api/system/storage', { cache: 'no-store' });
+    if (res.ok) {
+      const data = (await res.json()) as StorageStatusInfo;
+      return data;
+    }
+  } catch {
+    // fallback
+  }
+  return {
+    backend: isCloudAuthEnabled() ? 'supabase_postgres' : 'local',
+    supabaseConfigured: isCloudAuthEnabled(),
+    supabaseServiceRole: false,
+    wechatWebConfigured: false,
+    wechatMiniConfigured: false,
+  };
+}
+
+export async function pullServerSession(): Promise<{
+  authenticated: boolean;
+  storage?: StorageStatusInfo;
+  account?: {
+    accountKey: string;
+    userId: string;
+    provider: 'wechat' | 'email';
+    nickname: string;
+    createdAt: string;
+    updatedAt: string;
+    snapshot: Partial<AccountSnapshot>;
+  } | null;
+}> {
+  try {
+    const res = await fetch('/api/user/sync', { cache: 'no-store' });
+    if (!res.ok) return { authenticated: false };
+    const data = (await res.json()) as {
+      ok?: boolean;
+      authenticated?: boolean;
+      storage?: StorageStatusInfo;
+      account?: {
+        accountKey: string;
+        userId: string;
+        provider: 'wechat' | 'email';
+        nickname: string;
+        createdAt: string;
+        updatedAt: string;
+        snapshot: Partial<AccountSnapshot>;
+      } | null;
+    };
+    return {
+      authenticated: Boolean(data.authenticated && data.account),
+      storage: data.storage,
+      account: data.account ?? null,
+    };
+  } catch {
+    return { authenticated: false };
+  }
+}
+
 export async function signUpAccount(params: {
   email: string;
   password: string;
   snapshot: AccountSnapshot;
-}): Promise<{ ok: true; session: AuthSession; needsEmailConfirm?: boolean } | { ok: false; error: string }> {
+}): Promise<
+  { ok: true; session: AuthSession; persistedTo?: ClientStorageBackend; needsEmailConfirm?: boolean } | { ok: false; error: string }
+> {
   const email = params.email.trim().toLowerCase();
   if (!isValidEmail(email)) return { ok: false, error: '请输入有效的邮箱地址' };
   if (params.password.length < 6) return { ok: false, error: '密码长度至少需要 6 位' };
 
-  const sb = getSupabase();
-  if (sb) {
-    const { data, error } = await sb.auth.signUp({
-      email,
-      password: params.password,
-      options: { data: { nickname: params.snapshot.nickname, region: params.snapshot.region } },
+  // 优先走统一服务端持久化注册接口（原生支持 GCP Cloud Firestore / Supabase / 服务端持久库，签发 30 天 HttpOnly Cookie）
+  try {
+    const res = await fetch('/api/auth/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'signup', email, password: params.password, snapshot: params.snapshot }),
     });
-    if (error) {
-      const msg = error.message.includes('already registered') ? '该邮箱已被注册，请直接登录' : error.message;
-      return { ok: false, error: msg };
-    }
-    const uidCloud = data.user?.id ?? uid('u');
-    if (data.session) {
-      await sb.from('profiles').upsert({
-        id: uidCloud,
-        email,
-        nickname: params.snapshot.nickname,
-        region: params.snapshot.region,
-        beans: params.snapshot.beans,
-        avatar_config: params.snapshot.avatar,
-        unlocked_items: params.snapshot.unlocked,
-        pet_bond: params.snapshot.petBond,
-        pet_name: params.snapshot.petName,
-      });
-    }
-    return {
-      ok: true,
-      session: { userId: uidCloud, email, provider: 'supabase', createdAt: new Date().toISOString() },
-      needsEmailConfirm: !data.session,
+    const data = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      session?: AuthSession;
+      persistedTo?: ClientStorageBackend;
     };
+    if (res.ok && data.ok && data.session) {
+      mirrorLocalVault(email, data.session.userId, data.session.createdAt, params.snapshot);
+      return { ok: true, session: data.session, persistedTo: data.persistedTo };
+    }
+    if (res.status === 409 || res.status === 400) {
+      return { ok: false, error: data.error || '注册失败，请检查邮箱与密码' };
+    }
+  } catch {
+    // 离线退回本地库
   }
 
-  // 本地商用演示多账号库
   const vault = readLocalVault();
   if (vault[email]) {
     return { ok: false, error: '该邮箱已注册，请切换到「登录账号」直接登录' };
@@ -136,57 +225,49 @@ export async function signUpAccount(params: {
   const passwordHash = await hashPassword(params.password, salt);
   const createdAt = new Date().toISOString();
   const userId = uid('acc');
-  vault[email] = {
-    userId,
-    email,
-    salt,
-    passwordHash,
-    createdAt,
-    snapshot: params.snapshot,
-  };
+  vault[email] = { userId, email, salt, passwordHash, createdAt, snapshot: params.snapshot };
   writeLocalVault(vault);
   return {
     ok: true,
     session: { userId, email, provider: 'local', createdAt },
+    persistedTo: 'local',
   };
 }
 
 export async function signInAccount(params: {
   email: string;
   password: string;
-}): Promise<{ ok: true; session: AuthSession; snapshot?: Partial<AccountSnapshot> } | { ok: false; error: string }> {
+}): Promise<
+  { ok: true; session: AuthSession; persistedTo?: ClientStorageBackend; snapshot?: Partial<AccountSnapshot> } | { ok: false; error: string }
+> {
   const email = params.email.trim().toLowerCase();
   if (!isValidEmail(email)) return { ok: false, error: '请输入有效的邮箱地址' };
   if (!params.password) return { ok: false, error: '请输入登录密码' };
 
-  const sb = getSupabase();
-  if (sb) {
-    const { data, error } = await sb.auth.signInWithPassword({ email, password: params.password });
-    if (error || !data.user) {
-      return { ok: false, error: '邮箱或密码不正确，请检查后重试' };
-    }
-    const { data: prof } = await sb.from('profiles').select('*').eq('id', data.user.id).maybeSingle();
-    const snapshot: Partial<AccountSnapshot> | undefined = prof
-      ? {
-          nickname: prof.nickname,
-          region: prof.region ?? '🇨🇳',
-          beans: prof.beans,
-          avatar: prof.avatar_config,
-          unlocked: prof.unlocked_items,
-          petBond: prof.pet_bond ?? 10,
-          petName: prof.pet_name ?? '小橘',
-        }
-      : undefined;
-    return {
-      ok: true,
-      session: {
-        userId: data.user.id,
-        email: data.user.email ?? email,
-        provider: 'supabase',
-        createdAt: data.user.created_at ?? new Date().toISOString(),
-      },
-      snapshot,
+  try {
+    const res = await fetch('/api/auth/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'signin', email, password: params.password }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      session?: AuthSession;
+      persistedTo?: ClientStorageBackend;
+      snapshot?: Partial<AccountSnapshot>;
     };
+    if (res.ok && data.ok && data.session) {
+      if (data.snapshot) {
+        mirrorLocalVault(email, data.session.userId, data.session.createdAt, data.snapshot as AccountSnapshot);
+      }
+      return { ok: true, session: data.session, persistedTo: data.persistedTo, snapshot: data.snapshot };
+    }
+    if (res.status === 401) {
+      return { ok: false, error: data.error || '密码不正确，请重试' };
+    }
+  } catch {
+    // 离线退回本地库
   }
 
   const vault = readLocalVault();
@@ -197,37 +278,41 @@ export async function signInAccount(params: {
   return {
     ok: true,
     session: { userId: rec.userId, email: rec.email, provider: 'local', createdAt: rec.createdAt },
+    persistedTo: 'local',
     snapshot: rec.snapshot,
   };
 }
 
-export async function syncAccountSnapshot(email: string | null, userId: string, snapshot: AccountSnapshot): Promise<void> {
-  if (!email) return;
-  const key = email.trim().toLowerCase();
-  const sb = getSupabase();
-  if (sb) {
-    const { data } = await sb.auth.getSession();
-    if (data.session?.user?.id) {
-      await sb.from('profiles').upsert({
-        id: data.session.user.id,
-        email: key,
-        nickname: snapshot.nickname,
-        region: snapshot.region,
-        beans: snapshot.beans,
-        avatar_config: snapshot.avatar,
-        unlocked_items: snapshot.unlocked,
-        pet_bond: snapshot.petBond,
-        pet_name: snapshot.petName,
-        updated_at: new Date().toISOString(),
-      });
+export async function syncAccountSnapshot(
+  email: string | null,
+  userId: string,
+  snapshot: AccountSnapshot,
+): Promise<{ ok: boolean; persistedTo?: ClientStorageBackend; updatedAt?: string }> {
+  if (!email) return { ok: false };
+  const key = email.trim();
+
+  mirrorLocalVault(key, userId, new Date().toISOString(), snapshot);
+
+  try {
+    const res = await fetch('/api/user/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshot }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        ok?: boolean;
+        persistedTo?: ClientStorageBackend;
+        updatedAt?: string;
+      };
+      if (data.ok) {
+        return { ok: true, persistedTo: data.persistedTo, updatedAt: data.updatedAt };
+      }
     }
-    return;
+  } catch {
+    // ignore network failure, local cache already saved
   }
-  const vault = readLocalVault();
-  if (vault[key]) {
-    vault[key] = { ...vault[key], userId, snapshot };
-    writeLocalVault(vault);
-  }
+  return { ok: true, persistedTo: 'local', updatedAt: new Date().toISOString() };
 }
 
 export async function fetchWeChatStatus(): Promise<{
@@ -246,6 +331,52 @@ export async function fetchWeChatStatus(): Promise<{
   } catch {
     return { configured: false, mode: 'demo', session: null };
   }
+}
+
+/** 服务端持久化微信登录（签发 30 天 HttpOnly Cookie + 写入/恢复 GCP Firestore 或服务端持久库） */
+export async function signInWeChatServer(params: {
+  openid?: string;
+  nickname: string;
+  snapshot: AccountSnapshot;
+}): Promise<{
+  isNew: boolean;
+  userId: string;
+  accountKey: string;
+  createdAt: string;
+  persistedTo: ClientStorageBackend;
+  snapshot: AccountSnapshot;
+}> {
+  try {
+    const res = await fetch('/api/auth/wechat/demo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        ok?: boolean;
+        isNew: boolean;
+        userId: string;
+        accountKey: string;
+        createdAt: string;
+        persistedTo: ClientStorageBackend;
+        snapshot: AccountSnapshot;
+      };
+      if (data.ok && data.accountKey) {
+        mirrorLocalVault(data.accountKey, data.userId, data.createdAt, data.snapshot);
+        return data;
+      }
+    }
+  } catch {
+    // fallback to local vault
+  }
+
+  const local = upsertWeChatAccount({
+    openid: params.openid || `demo_${Date.now().toString(36)}`,
+    nickname: params.nickname,
+    snapshot: params.snapshot,
+  });
+  return { ...local, persistedTo: 'local' };
 }
 
 export function upsertWeChatAccount(params: {

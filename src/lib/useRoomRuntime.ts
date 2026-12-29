@@ -4,6 +4,7 @@ import { useRoomStore } from '@/stores/useRoomStore';
 import { useUserStore } from '@/stores/useUserStore';
 import { useTimerStore } from '@/stores/useTimerStore';
 import { useAudioStore, type AmbientTrack } from '@/stores/useAudioStore';
+import { useTodoStore } from '@/stores/useTodoStore';
 import { buildSelf } from '@/stores/selectors';
 import { connectRoom, type RealtimeAdapter } from '@/lib/supabase';
 import { createBot, stepBots, targetBotCount } from '@/lib/botSimulator';
@@ -275,16 +276,26 @@ export function useRoomRuntime(roomId: string) {
     audio.ambient,
   ]);
 
-  // 6. 已登录正式账号自动防抖同步（云端 Supabase / 本地加密多账号库）
+  // 6. 已登录正式账号（微信 / 邮箱）全量防抖持久化同步（Supabase Postgres / 服务端持久库 + 本地兜底）
   const accountEmail = useUserStore((s) => s.accountEmail);
+  const nickname = useUserStore((s) => s.nickname);
   const beans = useUserStore((s) => s.beans);
   const unlockedLen = useUserStore((s) => s.unlocked.length);
   const sessionsLen = useUserStore((s) => s.sessions.length);
+  const booksLen = useUserStore((s) => s.books.length);
+  const checkInLen = useUserStore((s) => s.checkInDates.length);
+  const lastCheckInDate = useUserStore((s) => s.lastCheckInDate);
+  const journalLen = useUserStore((s) => Object.keys(s.journalEntries ?? {}).length);
+  const claimedLen = useUserStore((s) => s.claimedQuests.length);
   const petBond = useUserStore((s) => s.petBond);
+  const todoItems = useTodoStore((s) => s.items);
+  const activePlan = useTodoStore((s) => s.activePlan);
+  const todoDoneCount = todoItems.filter((t) => t.done).length;
   useEffect(() => {
     if (!accountEmail) return;
     const t = setTimeout(() => {
       const u = useUserStore.getState();
+      const td = useTodoStore.getState();
       void syncAccountSnapshot(u.accountEmail, u.userId, {
         nickname: u.nickname,
         region: u.region,
@@ -298,8 +309,38 @@ export function useRoomRuntime(roomId: string) {
         preferredTheme: u.preferredTheme,
         petBond: u.petBond,
         petName: u.petName,
+        checkInDates: u.checkInDates,
+        lastCheckInDate: u.lastCheckInDate,
+        claimedQuests: u.claimedQuests,
+        visitedThemes: u.visitedThemes,
+        journalEntries: u.journalEntries,
+        todos: td.items,
+        activePlan: td.activePlan,
+      }).then((res) => {
+        if (res.ok) {
+          useUserStore.getState().setSyncMeta({
+            lastSyncedAt: res.updatedAt ?? new Date().toISOString(),
+            storageBackend: res.persistedTo ?? 'server_file',
+          });
+        }
       });
-    }, 900);
+    }, 700);
     return () => clearTimeout(t);
-  }, [accountEmail, beans, unlockedLen, sessionsLen, petBond, preferredTheme]);
+  }, [
+    accountEmail,
+    nickname,
+    beans,
+    unlockedLen,
+    sessionsLen,
+    booksLen,
+    checkInLen,
+    lastCheckInDate,
+    journalLen,
+    claimedLen,
+    petBond,
+    preferredTheme,
+    todoItems.length,
+    todoDoneCount,
+    activePlan?.createdAt,
+  ]);
 }
