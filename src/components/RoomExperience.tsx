@@ -20,7 +20,11 @@ import { MiniPiPOverlay } from '@/components/hud/MiniPiPOverlay';
 import { StreamPlayerPopover } from '@/components/hud/StreamPlayerPopover';
 import { StickyBoardModal } from '@/components/hud/StickyBoardModal';
 import { CoFocusPolaroidModal } from '@/components/hud/CoFocusPolaroidModal';
+import { CommandPalette } from '@/components/hud/CommandPalette';
+import { WeeklyReportModal } from '@/components/hud/WeeklyReportModal';
+import { ZenFlipClockOverlay } from '@/components/hud/ZenFlipClockOverlay';
 import { ToastLayer } from '@/components/hud/ToastLayer';
+import { useUserStore } from '@/stores/useUserStore';
 
 const StudyCanvas = dynamic(() => import('@/components/scene/StudyCanvas').then((m) => m.StudyCanvas), {
   ssr: false,
@@ -34,10 +38,12 @@ const StudyCanvas = dynamic(() => import('@/components/scene/StudyCanvas').then(
 export function RoomExperience({ roomId }: { roomId: string }) {
   useRoomRuntime(roomId);
   useKeyboardShortcuts();
+  const hudSkin = useUserStore((s) => s.settings.hudSkin ?? 'warm_gold');
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-night-900">
+    <main data-hud-skin={hudSkin} className="relative h-screen w-screen overflow-hidden bg-night-900">
       <StudyCanvas />
       <TopBar />
+      <ZenFlipClockOverlay />
       <TimerDock />
       <DesktopAudioDock />
       <AudioVisualizerBar />
@@ -53,6 +59,8 @@ export function RoomExperience({ roomId }: { roomId: string }) {
       <ReceiptModal />
       <StickyBoardModal />
       <CoFocusPolaroidModal />
+      <WeeklyReportModal />
+      <CommandPalette />
       <MiniPiPOverlay />
       <OnboardingModal />
       <ToastLayer />

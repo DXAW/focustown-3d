@@ -291,6 +291,14 @@ export function ReceiptModal() {
               <span className="text-sm font-semibold">咖啡豆</span>
             </div>
 
+            {/* 🐾 AI 桌宠专属暖心结算点评 */}
+            <PetReceiptComment
+              sceneName={THEME_NAMES[receipt.record.roomTheme as ThemeId] ?? receipt.record.roomTheme}
+              durationMinutes={receipt.record.durationMinutes}
+              statusTag={receipt.record.statusTag}
+              taskNote={receipt.record.taskNote}
+            />
+
             {/* 阅读模式页码更新 */}
             {book && (
               <div className="mt-4 rounded-xl bg-cocoa-400/10 p-3 text-xs">
@@ -351,5 +359,55 @@ export function ReceiptModal() {
         </motion.div>
       )}
     </AnimatePresence>
+  );
+}
+
+/** AI 桌宠暖心结算点评（结合场景、时长、任务目标生成不重样的情绪价值反馈） */
+function PetReceiptComment({
+  sceneName,
+  durationMinutes,
+  statusTag,
+  taskNote,
+}: {
+  sceneName: string;
+  durationMinutes: number;
+  statusTag: string;
+  taskNote?: string;
+}) {
+  const petName = useUserStore((s) => s.petName || '小橘');
+  const deskProp = useUserStore((s) => s.avatar.deskProp);
+  const sessionsLen = useUserStore((s) => s.sessions.length);
+  const [idx, setIdx] = useState(0);
+
+  const petEmoji =
+    deskProp === 'shiba' ? '🐕' : deskProp === 'bunny' ? '🐰' : deskProp === 'cat_figurine' ? '🐾' : '🐱';
+  const focusLabel = taskNote?.trim() || statusTag || '沉浸专注';
+
+  const lines = [
+    `在「${sceneName}」一口气完成了 ${durationMinutes} 分钟「${focusLabel}」，${petName}的尾巴都替你摇成螺旋桨啦！先喝口温水，活动一下肩膀吧～`,
+    `第 ${Math.max(1, sessionsLen)} 轮专注稳稳落袋！刚刚看你认真「${focusLabel}」的样子超级发光，休息 5 分钟后${petName}继续守在桌角陪你！`,
+    `窗外的风景再美，也比不上刚刚专注了 ${durationMinutes} 分钟的你！记得远眺 20 秒保护眼睛哦，${petName}已经帮你把咖啡豆收好啦。`,
+    `悄悄给你颁一枚「今日最稳节奏奖」🏅 在${sceneName}里和${petName}一起度过的这 ${durationMinutes} 分钟，离目标又近了一大步！`,
+  ];
+
+  return (
+    <div
+      id="receipt-pet-comment"
+      className="mt-3 rounded-xl border border-amber-300/60 bg-amber-50/90 p-3 text-xs text-cocoa-800"
+    >
+      <div className="mb-1 flex items-center justify-between">
+        <span className="font-bold text-amber-800">
+          {petEmoji} {petName}的暖心点评
+        </span>
+        <button
+          type="button"
+          onClick={() => setIdx((i) => (i + 1) % lines.length)}
+          className="rounded-md bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 transition hover:bg-amber-300/80"
+        >
+          换一句 ✨
+        </button>
+      </div>
+      <p className="leading-relaxed text-cocoa-700">{lines[idx % lines.length]}</p>
+    </div>
   );
 }

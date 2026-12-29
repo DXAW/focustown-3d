@@ -91,6 +91,9 @@ export function OnboardingModal() {
   const [qrTicket, setQrTicket] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrScanUrl, setQrScanUrl] = useState<string | null>(null);
+  const [qrMode, setQrMode] = useState<'miniprogram' | 'web_qr'>('web_qr');
+  const [qrEnvVersion, setQrEnvVersion] = useState<string | null>(null);
+  const [qrMiniError, setQrMiniError] = useState<string | null>(null);
   const [qrStatus, setQrStatus] = useState<'loading' | 'pending' | 'scanned' | 'confirmed' | 'cancelled' | 'expired'>('loading');
   const [qrRemainingSec, setQrRemainingSec] = useState(300);
   const [email, setEmail] = useState('');
@@ -103,14 +106,18 @@ export function OnboardingModal() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  /** 向服务端申请一张真实可供手机微信「扫一扫」识别的动态二维码 */
+  /** 向服务端申请一张真实可供手机微信「扫一扫」识别的动态二维码（配置小程序密钥后自动下发腾讯官方小程序太阳码） */
   const refreshWeChatQr = useCallback(async () => {
     setQrStatus('loading');
     setError(null);
+    setQrMiniError(null);
     try {
       const res = await fetch('/api/auth/wechat/qr/create', { method: 'POST' });
       const data = (await res.json()) as {
         ok?: boolean;
+        mode?: 'miniprogram' | 'web_qr';
+        envVersion?: string;
+        miniError?: string | null;
         ticket?: string;
         scanUrl?: string;
         qrDataUrl?: string;
@@ -122,6 +129,9 @@ export function OnboardingModal() {
         setError(data.error || '二维码生成失败，请点击重试');
         return;
       }
+      setQrMode(data.mode === 'miniprogram' ? 'miniprogram' : 'web_qr');
+      setQrEnvVersion(data.envVersion ?? null);
+      setQrMiniError(data.miniError ?? null);
       setQrTicket(data.ticket);
       setQrDataUrl(data.qrDataUrl);
       setQrScanUrl(data.scanUrl ?? null);
@@ -663,7 +673,9 @@ export function OnboardingModal() {
                   <h2 className="text-base font-extrabold text-cream-50">微信扫码登录</h2>
                 </div>
                 <span className="ml-auto rounded-full bg-[#07C160]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#7ef2ab]">
-                  手机微信扫一扫
+                  {qrMode === 'miniprogram'
+                    ? `官方小程序真扫码${qrEnvVersion === 'trial' ? ' · 体验版' : qrEnvVersion === 'release' ? ' · 正式版' : ''}`
+                    : '手机微信扫一扫'}
                 </span>
               </div>
 
@@ -676,20 +688,21 @@ export function OnboardingModal() {
                     </div>
                   ) : (
                     <>
-                      {/* 真实可被手机微信「扫一扫」识别的标准二维码 */}
+                      {/* 真实可被手机微信「扫一扫」识别的官方小程序太阳码或标准二维码 */}
                       <img
                         id="img-wechat-qr"
                         src={qrDataUrl}
                         alt="微信扫码登录 FocusTown 3D"
                         data-scan-url={qrScanUrl ?? ''}
+                        data-qr-mode={qrMode}
                         className={`h-full w-full rounded-lg object-contain transition ${
                           qrStatus === 'scanned' || qrStatus === 'expired' || qrStatus === 'cancelled'
                             ? 'opacity-20 blur-[2px]'
                             : 'opacity-100'
                         }`}
                       />
-                      {/* 中心微标（尺寸克制，不影响任何手机扫码容错率） */}
-                      {qrStatus === 'pending' && (
+                      {/* 仅标准二维码叠加中心微信角标；官方小程序太阳码自带中心徽标不遮挡 */}
+                      {qrStatus === 'pending' && qrMode !== 'miniprogram' && (
                         <div className="pointer-events-none absolute flex h-8 w-8 items-center justify-center rounded-lg bg-[#07C160] text-white shadow-md ring-2 ring-white">
                           <WeChatIcon className="h-4 w-4" />
                         </div>
@@ -704,7 +717,9 @@ export function OnboardingModal() {
                         <Smartphone className="h-6 w-6 animate-pulse" />
                       </div>
                       <p className="mt-2 text-xs font-extrabold text-emerald-800">手机微信已扫码</p>
-                      <p className="mt-0.5 text-[11px] text-slate-600">请在手机上点击「确认登录电脑端」</p>
+                      <p className="mt-0.5 text-[11px] text-slate-600">
+                        {qrMode === 'miniprogram' ? '请在微信小程序内点击「确认登录电脑端」' : '请在手机上点击「确认登录电脑端」'}
+                      </p>
                     </div>
                   )}
 
@@ -737,7 +752,11 @@ export function OnboardingModal() {
 
                 <div className="mt-3 flex items-center gap-2 text-xs font-bold text-slate-800">
                   <QrCode className="h-4 w-4 text-[#07C160]" />
-                  <span>打开手机微信「扫一扫」，扫描上方二维码</span>
+                  <span>
+                    {qrMode === 'miniprogram'
+                      ? '打开手机微信「扫一扫」，识别官方小程序码授权登录'
+                      : '打开手机微信「扫一扫」，扫描上方二维码'}
+                  </span>
                 </div>
                 <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
                   <span>
@@ -755,8 +774,15 @@ export function OnboardingModal() {
                   </button>
                 </div>
                 <p className="mt-1.5 text-center text-[10px] text-slate-400">
-                  首次扫码送 80 咖啡豆 · 手机确认后电脑端 1 秒自动登录并同步 GCP 云端档案
+                  {qrMode === 'miniprogram'
+                    ? '腾讯官方 wx.login() 真实 OpenID 认证 · 确认后 1 秒自动登录并同步 GCP 云端档案'
+                    : '首次扫码送 80 咖啡豆 · 手机确认后电脑端 1 秒自动登录并同步 GCP 云端档案'}
                 </p>
+                {qrMiniError && (
+                  <p className="mt-1 text-center text-[10px] text-amber-600">
+                    小程序太阳码未就绪（{qrMiniError}），已自动切换标准扫码模式
+                  </p>
+                )}
               </div>
 
               {error && (

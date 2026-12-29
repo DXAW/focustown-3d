@@ -16,10 +16,18 @@ import { uid } from '@/lib/utils';
 
 let activeAdapter: RealtimeAdapter | null = null;
 
-/** 发送轻互动给指定角色（真人经由 Realtime Broadcast，Bot 本地直接回应） */
-export function sendReaction(toId: string, type: ReactionType) {
+const BOT_NOTE_REPLIES = [
+  '收到你的小纸条啦！这轮一起稳稳冲刺 ✨',
+  '谢谢你～窗外风景真好，我们继续加油 ☕',
+  '同频收到！写完这节一起休息喝口水 🌿',
+  '被你鼓励到了，感觉专注力瞬间拉满 💪',
+];
+
+/** 发送轻互动或静音小纸条给指定角色（真人经由 Realtime/Firestore 跨实例广播，Bot 本地温柔回信） */
+export function sendReaction(toId: string, type: ReactionType, note?: string) {
   const user = useUserStore.getState();
   const room = useRoomStore.getState();
+  const cleanNote = note ? note.trim().slice(0, 20) : undefined;
   const ev: ReactionEvent = {
     id: uid('rx'),
     type,
@@ -27,23 +35,43 @@ export function sendReaction(toId: string, type: ReactionType) {
     fromName: user.nickname,
     toId,
     at: Date.now(),
+    note: cleanNote,
   };
   room.pushReaction(ev);
-  playChime('pop');
+  playChime(type === 'note' ? 'soft' : 'pop');
 
   const isBot = room.bots.some((b) => b.userId === toId);
   if (isBot) {
     const bot = room.bots.find((b) => b.userId === toId);
     if (type === 'coffee') room.toast(`给 ${bot?.nickname} 送了一杯冰美式 ☕`, '☕');
     else if (type === 'cheer') room.toast(`拍了拍 ${bot?.nickname} 加油 ✨`, '✨');
-    else if (type === 'team') {
+    else if (type === 'note') {
+      room.toast(`悄悄递给 ${bot?.nickname} 一张纸条：「${cleanNote || '一起加油！'}」`, '💌');
+    } else if (type === 'team') {
       const tid = room.teamId ?? uid('team');
       room.setTeamId(tid);
       room.setBots((prev) => prev.map((b) => (b.userId === toId ? { ...b, teamGroupId: tid } : b)));
       room.toast(`已与 ${bot?.nickname} 组队同频！专注享 1.5x 咖啡豆加成`, '🌈');
     }
-    // Bot 2 秒后回礼一次
-    if (type !== 'team' && Math.random() < 0.65) {
+    // Bot 2 秒后温柔回礼 / 回传纸条
+    if (type === 'note') {
+      setTimeout(() => {
+        if (useUserStore.getState().settings.dndNotes) return;
+        const reply = BOT_NOTE_REPLIES[Math.floor(Math.random() * BOT_NOTE_REPLIES.length)];
+        const back: ReactionEvent = {
+          id: uid('rx'),
+          type: 'note',
+          fromId: toId,
+          fromName: bot?.nickname ?? '同桌',
+          toId: user.userId,
+          at: Date.now(),
+          note: reply,
+        };
+        useRoomStore.getState().pushReaction(back);
+        useRoomStore.getState().toast(`${bot?.nickname} 回传纸条：「${reply}」`, '💌');
+        playChime('soft');
+      }, 2200);
+    } else if (type !== 'team' && Math.random() < 0.65) {
       setTimeout(() => {
         const back: ReactionEvent = {
           id: uid('rx'),
@@ -62,6 +90,7 @@ export function sendReaction(toId: string, type: ReactionType) {
     activeAdapter?.send(ev);
     if (type === 'coffee') room.toast('已送出一杯冰美式 ☕', '☕');
     else if (type === 'cheer') room.toast('已拍一拍加油 ✨', '✨');
+    else if (type === 'note') room.toast(`已递出静音小纸条：「${cleanNote || '一起加油！'}」`, '💌');
   }
 }
 
@@ -160,7 +189,14 @@ export function useRoomRuntime(roomId: string) {
       onReaction: (ev) => {
         const store = useRoomStore.getState();
         store.pushReaction(ev);
-        if (ev.toId === useUserStore.getState().userId) {
+        const me = useUserStore.getState();
+        if (ev.toId === me.userId) {
+          if (ev.type === 'note') {
+            if (me.settings.dndNotes) return;
+            store.toast(`${ev.fromName} 递来静音纸条：「${ev.note || '一起加油！'}」`, '💌');
+            playChime('soft');
+            return;
+          }
           const msg = ev.type === 'coffee' ? `${ev.fromName} 送了你一杯冰美式` : `${ev.fromName} 拍了拍你加油`;
           store.toast(msg, ev.type === 'coffee' ? '☕' : '✨');
           playChime('pop');
@@ -288,6 +324,7 @@ export function useRoomRuntime(roomId: string) {
   const journalLen = useUserStore((s) => Object.keys(s.journalEntries ?? {}).length);
   const claimedLen = useUserStore((s) => s.claimedQuests.length);
   const petBond = useUserStore((s) => s.petBond);
+  const dailyGoalMinutes = useUserStore((s) => s.dailyGoalMinutes);
   const todoItems = useTodoStore((s) => s.items);
   const activePlan = useTodoStore((s) => s.activePlan);
   const todoDoneCount = todoItems.filter((t) => t.done).length;
@@ -316,6 +353,7 @@ export function useRoomRuntime(roomId: string) {
         journalEntries: u.journalEntries,
         todos: td.items,
         activePlan: td.activePlan,
+        dailyGoalMinutes: u.dailyGoalMinutes,
       }).then((res) => {
         if (res.ok) {
           useUserStore.getState().setSyncMeta({
@@ -338,6 +376,7 @@ export function useRoomRuntime(roomId: string) {
     journalLen,
     claimedLen,
     petBond,
+    dailyGoalMinutes,
     preferredTheme,
     todoItems.length,
     todoDoneCount,

@@ -24,12 +24,23 @@ const THEME_KEYS: ThemeId[] = [
 export function useKeyboardShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const room = useRoomStore.getState();
+      const user = useUserStore.getState();
+
+      // 全局 ⌘K / Ctrl+K 唤起或关闭快捷指令面板（在输入框内也可响应）
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+        if (!user.registered) return;
+        e.preventDefault();
+        room.setCommandOpen(!room.commandOpen);
+        return;
+      }
+
+      if (room.commandOpen) return;
+
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
 
-      const room = useRoomStore.getState();
       const timer = useTimerStore.getState();
-      const user = useUserStore.getState();
       if (!user.registered) return;
 
       if (e.code === 'Space') {
@@ -42,6 +53,13 @@ export function useKeyboardShortcuts() {
       } else if (e.key === 'w' || e.key === 'W') {
         room.setWardrobeOpen(false);
         room.setCamera(room.cameraMode === 'vista' ? 'overview' : 'vista');
+      } else if (e.key === 'd' || e.key === 'D') {
+        room.setWardrobeOpen(false);
+        if (room.cameraMode === 'desk_pov') room.setCamera('overview');
+        else {
+          if (room.mySeat === null) room.sitAt(4);
+          room.setCamera('desk_pov', user.userId);
+        }
       } else if (e.key === 'v' || e.key === 'V') {
         room.setWardrobeOpen(false);
         if (room.cameraMode === 'focus_character') room.setCamera('overview');
@@ -72,7 +90,7 @@ export function useKeyboardShortcuts() {
         room.setTheme(next);
         user.setPreferredTheme(next);
         const audio = useAudioStore.getState();
-        if (audio.enabled) {
+        if (audio.enabled && (audio.autoSceneAudio ?? true)) {
           const p = SOUND_PRESETS.find((x) => x.id === next);
           if (p) audio.applyPreset(p);
         }

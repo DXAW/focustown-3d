@@ -14,10 +14,13 @@ export interface Toast {
   emoji?: string;
 }
 
+export type WeatherFx = 'auto' | 'rain' | 'snow' | 'fireflies' | 'petals';
+
 interface RoomState {
   roomId: string; // 'public' 或 6 位房间码
   theme: ThemeId;
   lightingMood: LightingMood;
+  weatherFx: WeatherFx;
   connection: 'local' | 'server' | 'supabase';
   remote: Record<string, RoomOccupant>;
   bots: RoomOccupant[];
@@ -32,7 +35,7 @@ interface RoomState {
   previewAvatar: AvatarConfig | null;
   wardrobeOpen: boolean;
   pureMode: boolean;
-  panel: null | 'stats' | 'bookshelf' | 'room' | 'settings' | 'quests';
+  panel: null | 'stats' | 'leaderboard' | 'bookshelf' | 'room' | 'settings' | 'quests';
   audioOpen: boolean;
   petChat: { kind: PetKind; at: number } | null;
   petPulseAt: number;
@@ -43,10 +46,13 @@ interface RoomState {
   streamPlayerOpen: boolean;
   stickyBoardOpen: boolean;
   polaroidOpen: boolean;
+  commandOpen: boolean;
+  weeklyReportOpen: boolean;
 
   setRoom: (roomId: string) => void;
   setTheme: (t: ThemeId) => void;
   setLightingMood: (m: LightingMood) => void;
+  setWeatherFx: (w: WeatherFx) => void;
   setConnection: (c: 'local' | 'server' | 'supabase') => void;
   setRemote: (r: Record<string, RoomOccupant>) => void;
   setBots: (b: RoomOccupant[] | ((prev: RoomOccupant[]) => RoomOccupant[])) => void;
@@ -71,12 +77,15 @@ interface RoomState {
   setStreamPlayerOpen: (o: boolean) => void;
   setStickyBoardOpen: (o: boolean) => void;
   setPolaroidOpen: (o: boolean) => void;
+  setCommandOpen: (o: boolean) => void;
+  setWeeklyReportOpen: (o: boolean) => void;
 }
 
 export const useRoomStore = create<RoomState>()((set, get) => ({
   roomId: 'public',
   theme: 'rainy_cafe',
   lightingMood: 'warm',
+  weatherFx: 'auto',
   connection: 'local',
   remote: {},
   bots: [],
@@ -102,11 +111,14 @@ export const useRoomStore = create<RoomState>()((set, get) => ({
   streamPlayerOpen: false,
   stickyBoardOpen: false,
   polaroidOpen: false,
+  commandOpen: false,
+  weeklyReportOpen: false,
 
   setRoom: (roomId) =>
     set({ roomId, remote: {}, teamId: roomId === 'public' ? null : roomId, mySeat: null, cameraMode: 'overview' }),
   setTheme: (theme) => set({ theme }),
   setLightingMood: (lightingMood) => set({ lightingMood }),
+  setWeatherFx: (weatherFx) => set({ weatherFx }),
   setConnection: (connection) => set({ connection }),
   setRemote: (remote) => set({ remote }),
   setBots: (b) => set({ bots: typeof b === 'function' ? b(get().bots) : b }),
@@ -137,6 +149,8 @@ export const useRoomStore = create<RoomState>()((set, get) => ({
   setStreamPlayerOpen: (streamPlayerOpen) => set({ streamPlayerOpen }),
   setStickyBoardOpen: (stickyBoardOpen) => set({ stickyBoardOpen }),
   setPolaroidOpen: (polaroidOpen) => set({ polaroidOpen }),
+  setCommandOpen: (commandOpen) => set({ commandOpen }),
+  setWeeklyReportOpen: (weeklyReportOpen) => set({ weeklyReportOpen }),
 }));
 
 /** 换装视角下拖动旋转角色（高频，不走 React 渲染） */

@@ -78,6 +78,28 @@ export function CameraRig() {
     const rx = -fz;
     const rz = fx;
 
+    if (mode === 'desk_pov') {
+      // 书桌第一人称视角（Desk POV）：贴近你的书桌前景（咖啡/笔记本/桌宠），正望大片落地窗实景风光
+      const deskX = sx + fx * 0.52;
+      const deskZ = sz + fz * 0.52;
+      if (fz <= 0.2) {
+        // 朝向窗景侧：置于右肩后上方斜看桌面并远眺窗外
+        const px = clamp(sx - fx * 0.72 + rx * 0.42, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX);
+        const pz = clamp(sz - fz * 0.72 + rz * 0.42, ROOM_BOUNDS.minZ, ROOM_BOUNDS.maxZ);
+        const tx = deskX + fx * 2.6 - rx * 0.12;
+        const tz = Math.min(deskZ - 4.2, deskZ + fz * 3.8);
+        void c.setLookAt(px, sy + 1.56, pz, tx, sy + 1.12, tz, smooth);
+      } else {
+        // 背对窗景侧：低机位贴桌角斜望书桌道具与落地窗全景，既不挡脸又构图绝佳
+        const px = clamp(deskX + rx * 0.95 + fx * 0.65, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX);
+        const pz = clamp(deskZ + rz * 0.95 + fz * 0.88, ROOM_BOUNDS.minZ, ROOM_BOUNDS.maxZ);
+        const tx = deskX - rx * 0.65;
+        const tz = deskZ - 5.2;
+        void c.setLookAt(px, sy + 1.48, pz, tx, sy + 1.18, tz, smooth);
+      }
+      return;
+    }
+
     if (mode === 'focus_character') {
       const angle = 0.61;
       const cos = Math.cos(angle);
@@ -107,7 +129,7 @@ export function CameraRig() {
       ref={ctrl}
       makeDefault
       smoothTime={0.6}
-      minDistance={mode === 'focus_character' ? 1.8 : mode === 'wardrobe' ? 1.8 : 2.2}
+      minDistance={mode === 'desk_pov' ? 1.2 : mode === 'focus_character' ? 1.8 : mode === 'wardrobe' ? 1.8 : 2.2}
       maxDistance={mode === 'wardrobe' ? 4.5 : 26}
       minPolarAngle={0.22}
       maxPolarAngle={Math.PI / 2.15}

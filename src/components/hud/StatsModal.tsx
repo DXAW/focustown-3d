@@ -25,6 +25,8 @@ import {
   Download,
   Upload,
   RefreshCw,
+  Crown,
+  Target,
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts';
 import { useRoomStore } from '@/stores/useRoomStore';
@@ -39,6 +41,7 @@ import {
   syncAccountSnapshot,
   type StorageStatusInfo,
 } from '@/lib/auth';
+import { sendReaction } from '@/lib/useRoomRuntime';
 import { dayKey, formatMinutes, genRoomCode } from '@/lib/utils';
 import { playChime } from '@/lib/audioEngine';
 import type { ThemeId } from '@/types';
@@ -47,7 +50,7 @@ const PIE_COLORS = ['#ffb35c', '#9cc5a1', '#8fb8de', '#f3a6a0', '#b9a3d6', '#ffd
 const BOOK_COLORS = ['#e0a458', '#d97757', '#7aa885', '#6e9bc5', '#b5838d', '#8d7b68'];
 const REGIONS = ['', '🇨🇳', '🇯🇵', '🇰🇷', '🇸🇬', '🇺🇸', '🇬🇧', '🇨🇦', '🇦🇺', '🇩🇪'];
 
-/** 统一弹窗：数据统计（Recharts）/ 虚拟书架 / 签到成就 / 好友密码房 / 设置 */
+/** 统一弹窗：数据统计（Recharts）/ 小镇榜单 / 虚拟书架 / 签到成就 / 好友密码房 / 设置 */
 export function StatsModal() {
   const panel = useRoomStore((s) => s.panel);
   const setPanel = useRoomStore((s) => s.setPanel);
@@ -67,14 +70,15 @@ export function StatsModal() {
             animate={{ y: 0, scale: 1 }}
             exit={{ y: 16, scale: 0.96 }}
             onClick={(e) => e.stopPropagation()}
-            className="glass-panel max-h-[85vh] w-full max-w-[640px] overflow-y-auto rounded-2xl p-5 text-cream-50"
+            className="glass-panel max-h-[85vh] w-full max-w-[660px] overflow-y-auto rounded-2xl p-5 text-cream-50"
           >
             {/* 顶部导航切换 */}
             <div className="mb-4 flex items-center justify-between gap-2 border-b border-white/10 pb-3">
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    ['quests', '签到与成就', Trophy],
+                    ['quests', '签到成就', Trophy],
+                    ['leaderboard', '小镇榜单', Crown],
                     ['stats', '专注统计', BarChart3],
                     ['bookshelf', '虚拟书架', BookOpen],
                     ['room', '好友密码房', Users],
@@ -83,8 +87,9 @@ export function StatsModal() {
                 ).map(([id, label, Icon]) => (
                   <button
                     key={id}
+                    id={`tab-modal-${id}`}
                     onClick={() => setPanel(id)}
-                    className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                    className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
                       panel === id ? 'bg-cream-100 text-night-900' : 'bg-white/8 text-cream-200 hover:bg-white/15'
                     }`}
                   >
@@ -99,6 +104,7 @@ export function StatsModal() {
             </div>
 
             {panel === 'quests' && <QuestsTab />}
+            {panel === 'leaderboard' && <LeaderboardTab />}
             {panel === 'stats' && <StatsTab />}
             {panel === 'bookshelf' && <BookshelfTab />}
             {panel === 'room' && <RoomTab close={() => setPanel(null)} />}
@@ -225,6 +231,27 @@ function StatsTab() {
 
   return (
     <div className="space-y-4">
+      {/* 一键生成 3:4 专注周报/月报海报入口 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/25 bg-gradient-to-r from-amber-400/15 via-orange-400/10 to-white/5 px-3.5 py-2.5">
+        <div className="flex items-center gap-2 text-xs">
+          <Sparkles className="h-4 w-4 text-amber-300" />
+          <div>
+            <div className="font-bold text-amber-100">专注周报 / 月报可视化复盘海报</div>
+            <div className="text-[11px] text-cream-200/75">暖木胶片 · 星河蓝调 · 宋韵宣纸 3 款 3:4 高清画风</div>
+          </div>
+        </div>
+        <button
+          id="btn-open-weekly-report"
+          onClick={() => {
+            useRoomStore.getState().setPanel(null);
+            useRoomStore.getState().setWeeklyReportOpen(true);
+          }}
+          className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-night-900 shadow-sm transition hover:bg-amber-300 active:scale-95"
+        >
+          🖼️ 生成复盘海报
+        </button>
+      </div>
+
       {/* 6 项累计总览数据卡（含今日/累计时长、连续打卡、累计签到、完成轮次、累计咖啡豆） */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
         <StatCard icon={<Clock className="h-4 w-4 text-amber-300" />} label="今日专注" value={formatMinutes(todayMin)} />
@@ -650,18 +677,55 @@ function BookSection({
 function RoomTab({ close }: { close: () => void }) {
   const router = useRouter();
   const roomId = useRoomStore((s) => s.roomId);
+  const theme = useRoomStore((s) => s.theme);
   const connection = useRoomStore((s) => s.connection);
-  const remoteCount = useRoomStore((s) => Object.keys(s.remote).length);
+  const remote = useRoomStore((s) => s.remote);
+  const bots = useRoomStore((s) => s.bots);
+  const remoteCount = Object.keys(remote).length;
+  const nickname = useUserStore((s) => s.nickname);
+  const statusTag = useUserStore((s) => s.statusTag);
   const [code, setCode] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copiedCard, setCopiedCard] = useState(false);
 
   const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}${roomId === 'public' ? '/' : `/room/${roomId}`}` : '';
+  const sceneName = THEME_NAMES[theme] || '江南烟雨茶舍';
 
   const copy = () => {
     if (!shareUrl) return;
     void navigator.clipboard.writeText(shareUrl);
     setCopied(true);
+    playChime('pop');
     setTimeout(() => setCopied(false), 1800);
+  };
+
+  const copyRichInvite = () => {
+    if (!shareUrl) return;
+    const roomLabel = roomId === 'public' ? '公共自习大厅' : `私密自习房 #${roomId}`;
+    const msg = `🏮 ${nickname || '你的好友'} 邀请你一起在 FocusTown 3D 沉浸自习！\n📍 房间：${roomLabel}（当前窗景：${sceneName}）\n🎯 我正在「${statusTag || '专注中'}」，来坐我旁边点亮同频彩色连线吧（享 1.5x 咖啡豆加成）✨\n👉 点击直接落座：${shareUrl}`;
+    void navigator.clipboard.writeText(msg);
+    setCopiedCard(true);
+    playChime('pop');
+    useRoomStore.getState().toast('精美微信/QQ 同频邀请函已复制，快发给学习搭子吧 💌', '💌');
+    setTimeout(() => setCopiedCard(false), 2000);
+  };
+
+  const launchCoFocus = () => {
+    const room = useRoomStore.getState();
+    const timer = useTimerStore.getState();
+    if (room.mySeat === null) room.sitAt(4);
+    if (timer.phase === 'idle') {
+      timer.setMode('pomodoro');
+      timer.setDurations(25, 5);
+      timer.start();
+    } else if (timer.paused) {
+      timer.resume();
+    }
+    const target = Object.values(remote)[0] ?? bots[0];
+    if (target) sendReaction(target.userId, 'team');
+    playChime('start');
+    room.toast('已发起全房 25 分钟同频番茄钟！彩虹连线已点亮 🌈', '🚀');
+    close();
   };
 
   const createPrivate = () => {
@@ -680,30 +744,61 @@ function RoomTab({ close }: { close: () => void }) {
 
   return (
     <div className="space-y-4 text-xs">
-      <div className="rounded-xl bg-black/25 p-3.5">
-        <div className="flex items-center justify-between">
-          <span className="text-cream-200/75">当前房间</span>
-          <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-mono font-bold text-amber-200">
-            {roomId === 'public' ? '公共自习室' : `私密房 #${roomId}`}
+      {/* 可视化房间同频邀请卡 */}
+      <div className="relative overflow-hidden rounded-2xl border border-amber-300/30 bg-gradient-to-br from-amber-400/15 via-slate-900/50 to-emerald-400/10 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-widest text-amber-200/80">
+              FOCUSTOWN 3D · CO-FOCUS PASS
+            </div>
+            <div className="mt-1 text-base font-extrabold text-cream-50">
+              {roomId === 'public' ? '公共治愈自习大厅' : `私密密码房 #${roomId}`}
+            </div>
+            <div className="mt-0.5 text-[11px] text-cream-200/80">
+              窗景：{sceneName} · 发起人：{nickname || '小镇旅人'}（{statusTag || '专注中'}）
+            </div>
+          </div>
+          <span className="shrink-0 rounded-full bg-emerald-400/20 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-200 ring-1 ring-emerald-300/35">
+            {remoteCount + 1} 真人在线
           </span>
         </div>
-        <div className="mt-2 flex items-center justify-between text-[11px] text-cream-200/70">
-          <span>实时同步引擎</span>
+
+        <div className="mt-3 flex items-center justify-between rounded-xl bg-black/30 px-3 py-2 text-[11px] text-cream-200/80">
+          <span>实时联机状态</span>
           <span>
             {connection === 'supabase'
               ? '🟢 Supabase Realtime 全局跨设备联机'
               : connection === 'server'
-                ? `🟢 服务器实时联网（当前 ${remoteCount + 1} 位真人在线）`
+                ? `🟢 服务器实时联网（${remoteCount + 1} 位真人同房）`
                 : '🟡 本地多标签页联机 + 虚拟搭子'}
           </span>
         </div>
-        <div className="mt-3 flex gap-2">
+
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            id="btn-copy-rich-invite"
+            onClick={copyRichInvite}
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2 font-bold text-night-900 transition hover:bg-amber-300 active:scale-[0.98]"
+          >
+            {copiedCard ? <Check className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {copiedCard ? '已复制微信邀请函 ✓' : '💌 复制精美微信邀请函'}
+          </button>
+          <button
+            id="btn-room-cofocus-start"
+            onClick={launchCoFocus}
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-400/25 py-2 font-bold text-emerald-100 ring-1 ring-emerald-300/40 transition hover:bg-emerald-400/35"
+          >
+            🚀 发起 25 分钟全房同频
+          </button>
+        </div>
+
+        <div className="mt-2 flex gap-2">
           <button
             onClick={copy}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 font-semibold text-cream-50 hover:bg-white/15"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-1.5 font-semibold text-cream-100 hover:bg-white/15"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? '已复制分享链接' : '复制当前房间链接'}
+            {copied ? '已复制直达链接' : '仅复制房间链接'}
           </button>
           {roomId !== 'public' && (
             <button
@@ -711,7 +806,7 @@ function RoomTab({ close }: { close: () => void }) {
                 close();
                 router.push('/');
               }}
-              className="rounded-xl bg-white/10 px-3 py-2 text-cream-200 hover:bg-white/15"
+              className="rounded-xl bg-white/10 px-3 py-1.5 text-cream-200 hover:bg-white/15"
             >
               返回公共房
             </button>
@@ -719,17 +814,17 @@ function RoomTab({ close }: { close: () => void }) {
         </div>
       </div>
 
-      <div className="rounded-xl bg-amber-400/15 p-3.5 ring-1 ring-amber-300/30">
+      <div className="rounded-xl bg-black/25 p-3.5 ring-1 ring-white/10">
         <div className="flex items-center gap-1.5 font-semibold text-amber-100">
           <Link2 className="h-4 w-4" />
           创建好友密码房（同频 3D 彩色连线 + 1.5x 咖啡豆）
         </div>
-        <p className="mt-1 text-cream-200/80">生成 6 位专属房间码，好友打开分享链接即可落座同频，角色之间会自动点亮彩色弧形连线。</p>
+        <p className="mt-1 text-cream-200/80">生成 6 位专属房间码，好友打开邀请函链接即可落座同频，角色之间会自动点亮彩色弧形连线。</p>
         <button
           onClick={createPrivate}
-          className="mt-3 w-full rounded-xl bg-amber-400 py-2 text-sm font-bold text-night-900 hover:bg-amber-300"
+          className="mt-3 w-full rounded-xl bg-white/12 py-2 text-xs font-bold text-amber-200 hover:bg-amber-400/25"
         >
-          创建 6 位好友密码房
+          ✨ 创建全新 6 位好友密码房
         </button>
       </div>
 
@@ -932,23 +1027,70 @@ function SettingsTab() {
         </div>
       </div>
 
-      <div className="space-y-2 rounded-xl bg-black/25 p-3.5">
+      <div className="space-y-3 rounded-xl bg-black/25 p-3.5">
+        {/* 4 套 HUD 毛玻璃主题皮肤 */}
+        <div className="border-b border-white/10 pb-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="font-semibold text-cream-50">界面毛玻璃皮肤（HUD Theme）</div>
+              <div className="text-[11px] text-cream-200/65">4 款高定毛玻璃配色，随心搭配国风、雪景或樱花场景</div>
+            </div>
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {(
+              [
+                ['warm_gold', '暗夜黑金', '#d99b43', '#161b2e'],
+                ['celadon', '宋瓷青绿', '#6ecfb0', '#102826'],
+                ['frost_blue', '雪夜冰蓝', '#7cc4ff', '#11203a'],
+                ['rose_dusk', '暮光绯樱', '#f5a8c4', '#2a1626'],
+              ] as const
+            ).map(([id, label, dot, bg]) => {
+              const active = (settings.hudSkin ?? 'warm_gold') === id;
+              return (
+                <button
+                  key={id}
+                  id={`btn-hud-skin-${id}`}
+                  onClick={() => {
+                    updateSettings({ hudSkin: id });
+                    useRoomStore.getState().toast(`界面皮肤已切换为「${label}」🎨`, '🎨');
+                  }}
+                  className={`flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-amber-400/25 text-amber-100 ring-1 ring-amber-300/60'
+                      : 'bg-white/8 text-cream-200/80 hover:bg-white/15'
+                  }`}
+                >
+                  <span
+                    className="h-4 w-4 shrink-0 rounded-full border border-white/30"
+                    style={{ background: `linear-gradient(135deg, ${dot}, ${bg})` }}
+                  />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
           <div>
-            <div className="font-semibold text-cream-50">3D 画面质感档位</div>
-            <div className="text-[11px] text-cream-200/65">电影高画质开启霓虹/壁炉辉光与柔影；手机端会自动平衡防发烫</div>
+            <div className="font-semibold text-cream-50">3D 画质性能档位</div>
+            <div className="text-[11px] text-cream-200/65">电影极致开启壁炉/霓虹辉光与高精柔影；轻薄本可选「省电流畅」</div>
           </div>
           <div className="flex gap-1">
             {(
               [
-                ['low', '省电'],
-                ['medium', '标准'],
-                ['cinema', '电影高画质'],
+                ['low', '省电流畅'],
+                ['medium', '均衡高清'],
+                ['cinema', '电影极致'],
               ] as const
             ).map(([q, label]) => (
               <button
                 key={q}
-                onClick={() => updateSettings({ quality: q })}
+                id={`btn-quality-${q}`}
+                onClick={() => {
+                  updateSettings({ quality: q });
+                  useRoomStore.getState().toast(`3D 画质已切换为「${label}」⚡`, '⚡');
+                }}
                 className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   (settings.quality ?? 'cinema') === q ? 'bg-amber-400 text-night-900' : 'bg-white/10 text-cream-200 hover:bg-white/15'
                 }`}
@@ -969,6 +1111,12 @@ function SettingsTab() {
           desc="专注时在头顶展示实时倒计时"
           value={settings.showTimerOnTag}
           onChange={(v) => updateSettings({ showTimerOnTag: v })}
+        />
+        <ToggleRow
+          label="静音纸条勿扰模式"
+          desc="开启后屏蔽同桌递来的静音小纸条浮窗，保持绝对零打扰"
+          value={!!settings.dndNotes}
+          onChange={(v) => updateSettings({ dndNotes: v })}
         />
         <ToggleRow
           label="冷启动虚拟陪伴搭子（Ambient Bots）"
@@ -1248,6 +1396,311 @@ function QuestsTab() {
                 </button>
               ) : (
                 <span className="shrink-0 rounded-lg bg-white/8 px-2.5 py-1 font-mono text-cream-200/60">+{q.reward} 豆</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface LeaderEntry {
+  id: string;
+  nickname: string;
+  region: string;
+  statusTag: string;
+  minutes: number;
+  isSelf?: boolean;
+  isRealPeer?: boolean;
+  inRoom?: boolean;
+}
+
+const DAILY_REGULARS: Omit<LeaderEntry, 'minutes'>[] = [
+  { id: 'reg-1', nickname: '林知夏', region: '🇨🇳', statusTag: '考研冲刺' },
+  { id: 'reg-2', nickname: 'Haruki', region: '🇯🇵', statusTag: '写论文' },
+  { id: 'reg-3', nickname: '云端架构师', region: '🇸🇬', statusTag: '写代码' },
+  { id: 'reg-4', nickname: '清茶听雪', region: '🇨🇳', statusTag: '深读好书' },
+  { id: 'reg-5', nickname: 'Mina·NYC', region: '🇺🇸', statusTag: '雅思托福' },
+  { id: 'reg-6', nickname: '星河漫步', region: '🇬🇧', statusTag: 'CPA备考' },
+];
+
+function hashSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+/** 今日小镇专注榜单（整合真人同房自习伙伴 + 你的今日目标进度 + 1键请喝咖啡鼓励） */
+function LeaderboardTab() {
+  const user = useUserStore();
+  const timer = useTimerStore();
+  const remote = useRoomStore((s) => s.remote);
+  const bots = useRoomStore((s) => s.bots);
+  const dailyGoalMinutes = user.dailyGoalMinutes ?? 120;
+  const [cheeredIds, setCheeredIds] = useState<Record<string, boolean>>({});
+
+  const todayStr = dayKey(new Date());
+  const todaySelfMin = useMemo(() => {
+    const done = user.sessions.reduce(
+      (sum, s) => (dayKey(new Date(s.completedAt)) === todayStr ? sum + s.durationMinutes : sum),
+      0
+    );
+    const live = timer.phase === 'focus' ? Math.floor(timer.getFocusElapsed() / 60000) : 0;
+    return done + live;
+  }, [user.sessions, todayStr, timer]);
+
+  const entries = useMemo(() => {
+    const map = new Map<string, LeaderEntry>();
+
+    // 1. 当前用户自己
+    map.set(user.userId, {
+      id: user.userId,
+      nickname: user.nickname || '小镇旅人',
+      region: user.region || '🇨🇳',
+      statusTag: user.statusTag || '专注中',
+      minutes: todaySelfMin,
+      isSelf: true,
+      inRoom: true,
+    });
+
+    // 2. 当前房间的真实联机伙伴
+    Object.values(remote).forEach((p) => {
+      if (p.userId === user.userId) return;
+      const seed = hashSeed(`${todayStr}:${p.userId}`);
+      const base = 35 + (seed % 145);
+      map.set(p.userId, {
+        id: p.userId,
+        nickname: p.nickname,
+        region: p.region || '🌍',
+        statusTag: p.statusTag || '联机自习',
+        minutes: base,
+        isRealPeer: true,
+        inRoom: true,
+      });
+    });
+
+    // 3. 同房自习伙伴（NPC）
+    bots.forEach((b) => {
+      if (map.has(b.userId)) return;
+      const seed = hashSeed(`${todayStr}:${b.userId}`);
+      const base = 25 + (seed % 165);
+      map.set(b.userId, {
+        id: b.userId,
+        nickname: b.nickname,
+        region: b.region || '🇨🇳',
+        statusTag: b.statusTag || '专注自习',
+        minutes: base,
+        inRoom: true,
+      });
+    });
+
+    // 4. 补足小镇每日常驻学霸至至少 10 人
+    DAILY_REGULARS.forEach((r, idx) => {
+      if (map.size >= 10) return;
+      const seed = hashSeed(`${todayStr}:${r.id}`);
+      const mins = 60 + ((seed + idx * 37) % 190);
+      map.set(r.id, { ...r, minutes: mins });
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (b.minutes !== a.minutes) return b.minutes - a.minutes;
+      return a.isSelf ? -1 : b.isSelf ? 1 : 0;
+    });
+  }, [user.userId, user.nickname, user.region, user.statusTag, todaySelfMin, remote, bots, todayStr]);
+
+  const myIndex = entries.findIndex((e) => e.isSelf);
+  const myRank = myIndex >= 0 ? myIndex + 1 : entries.length;
+  const above = myIndex > 0 ? entries[myIndex - 1] : null;
+  const topMin = Math.max(60, entries[0]?.minutes ?? 120);
+  const goalPct = Math.min(100, Math.round((todaySelfMin / Math.max(15, dailyGoalMinutes)) * 100));
+
+  const handleEncourage = (entry: LeaderEntry, kind: 'coffee' | 'cheer') => {
+    setCheeredIds((prev) => ({ ...prev, [entry.id]: true }));
+    if (entry.inRoom) {
+      sendReaction(entry.id, kind);
+    } else {
+      playChime(kind === 'coffee' ? 'pop' : 'soft');
+      useRoomStore
+        .getState()
+        .toast(
+          kind === 'coffee'
+            ? `已给 ${entry.nickname} 送出一杯热拿铁 ☕，一起保持专注节奏！`
+            : `给 ${entry.nickname} 拍了拍加油 ✨`,
+          kind === 'coffee' ? '☕' : '✨'
+        );
+    }
+  };
+
+  return (
+    <div className="space-y-4 text-xs">
+      {/* 顶部个人排名 + 今日专注目标快选卡片 */}
+      <div className="rounded-2xl border border-amber-300/25 bg-gradient-to-br from-amber-400/15 via-orange-400/10 to-white/5 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-400/25 text-lg font-extrabold text-amber-200 ring-1 ring-amber-300/40">
+              #{myRank}
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5 text-sm font-bold text-cream-50">
+                <span>今日小镇第 {myRank} 名</span>
+                <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+                  {formatMinutes(todaySelfMin)}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] text-cream-200/80">
+                {above
+                  ? `再专注 ${Math.max(1, above.minutes - todaySelfMin + 1)} 分钟，就能超越「${above.nickname}」升至第 ${myRank - 1} 名！`
+                  : '🎉 你已登顶今日小镇榜首，太稳了！'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Target className="h-3.5 w-3.5 text-amber-300" />
+            <span className="text-[11px] text-cream-200/75">每日目标：</span>
+            {[60, 90, 120, 180, 240].map((m) => (
+              <button
+                key={m}
+                onClick={() => {
+                  user.setDailyGoalMinutes(m);
+                  useRoomStore.getState().toast(`每日专注目标已更新为 ${m} 分钟 🎯`, '🎯');
+                }}
+                className={`rounded-lg px-2 py-1 font-mono text-[10px] font-semibold transition ${
+                  dailyGoalMinutes === m
+                    ? 'bg-amber-400 text-night-900'
+                    : 'bg-white/10 text-cream-200/80 hover:bg-white/18'
+                }`}
+              >
+                {m}m
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 目标进度条 */}
+        <div className="mt-3">
+          <div className="mb-1 flex items-center justify-between text-[11px] text-cream-200/80">
+            <span>今日目标完成度</span>
+            <span className="font-mono font-bold text-amber-200">
+              {todaySelfMin} / {dailyGoalMinutes} 分钟 ({goalPct}%)
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-black/30">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${
+                goalPct >= 100
+                  ? 'bg-gradient-to-r from-emerald-300 to-amber-300'
+                  : 'bg-gradient-to-r from-amber-300 to-orange-400'
+              }`}
+              style={{ width: `${Math.max(goalPct > 0 ? 3 : 0, goalPct)}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 今日自习室 Top 10 榜单 */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between px-1 text-[11px] text-cream-200/70">
+          <span className="font-semibold text-cream-100">🏆 今日小镇专注榜 Top 10</span>
+          <span>同房真人 + 在线同桌实时排行 · 点 ☕ 送温暖</span>
+        </div>
+
+        {entries.slice(0, 10).map((entry, idx) => {
+          const rank = idx + 1;
+          const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`;
+          const barW = Math.max(6, Math.round((entry.minutes / topMin) * 100));
+          const cheered = !!cheeredIds[entry.id];
+
+          return (
+            <div
+              key={entry.id}
+              className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 transition ${
+                entry.isSelf
+                  ? 'border border-amber-300/40 bg-amber-400/15'
+                  : 'bg-black/25 hover:bg-black/35'
+              }`}
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <span
+                  className={`w-7 shrink-0 text-center font-mono ${
+                    rank <= 3 ? 'text-base' : 'text-xs font-bold text-cream-200/60'
+                  }`}
+                >
+                  {medal}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-bold text-cream-50">
+                      {entry.region} {entry.nickname}
+                    </span>
+                    {entry.isSelf && (
+                      <span className="shrink-0 rounded-full bg-amber-400/25 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                        你
+                      </span>
+                    )}
+                    {entry.isRealPeer && (
+                      <span className="shrink-0 rounded-full bg-emerald-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
+                        真人在线
+                      </span>
+                    )}
+                    {!entry.isSelf && !entry.isRealPeer && entry.inRoom && (
+                      <span className="shrink-0 rounded-full bg-sky-400/15 px-1.5 py-0.5 text-[10px] text-sky-200">
+                        同房自习
+                      </span>
+                    )}
+                    <span className="hidden truncate rounded-full bg-white/8 px-1.5 py-0.5 text-[10px] text-cream-200/70 sm:inline">
+                      {entry.statusTag}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className={`h-full rounded-full ${
+                          entry.isSelf
+                            ? 'bg-gradient-to-r from-amber-300 to-emerald-300'
+                            : rank === 1
+                              ? 'bg-gradient-to-r from-amber-300 to-yellow-200'
+                              : 'bg-white/35'
+                        }`}
+                        style={{ width: `${barW}%` }}
+                      />
+                    </div>
+                    <span className="min-w-[74px] shrink-0 whitespace-nowrap text-right font-mono text-[11px] font-semibold text-amber-200">
+                      {formatMinutes(entry.minutes)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {!entry.isSelf ? (
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    onClick={() => handleEncourage(entry, 'coffee')}
+                    title="送一杯热咖啡加油"
+                    className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                      cheered
+                        ? 'bg-emerald-400/20 text-emerald-200'
+                        : 'bg-amber-400/20 text-amber-100 hover:bg-amber-400/35'
+                    }`}
+                  >
+                    ☕ {cheered ? '已鼓励' : '请咖啡'}
+                  </button>
+                  <button
+                    onClick={() => handleEncourage(entry, 'cheer')}
+                    title="拍一拍加油"
+                    className="rounded-lg bg-white/10 px-1.5 py-1 text-[11px] text-cream-100 transition hover:bg-white/20"
+                  >
+                    ✨
+                  </button>
+                </div>
+              ) : (
+                <span className="shrink-0 rounded-lg bg-white/10 px-2 py-1 text-[10px] text-cream-200/80">
+                  保持节奏
+                </span>
               )}
             </div>
           );

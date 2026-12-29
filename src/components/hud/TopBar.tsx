@@ -28,6 +28,7 @@ import {
   StickyNote,
   Aperture,
   MonitorDown,
+  Monitor,
   LogOut,
 } from 'lucide-react';
 import { useRoomStore } from '@/stores/useRoomStore';
@@ -88,24 +89,13 @@ export function TopBar() {
   const todoRemaining = useTodoStore((s) => s.items.filter((i) => !i.done).length);
   const occupants = useSeatedOccupants();
   const [themeOpen, setThemeOpen] = useState(false);
+  const [atmosOpen, setAtmosOpen] = useState(false);
   const [themeCat, setThemeCat] = useState<ThemeCategory>('all');
   const [pwaReady, setPwaReady] = useState(false);
 
   useEffect(() => subscribePWAInstall(setPwaReady), []);
 
-  if (room.pureMode) {
-    return (
-      <div className="pointer-events-auto fixed right-4 top-4 z-30">
-        <button
-          onClick={() => room.setPureMode(false)}
-          className="glass-panel flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-cream-50 hover:bg-white/15"
-        >
-          <Eye className="h-3.5 w-3.5" />
-          退出纯净挂机 (P)
-        </button>
-      </div>
-    );
-  }
+  if (room.pureMode) return null;
 
   const currentTheme = THEMES.find((t) => t.id === room.theme) ?? THEMES[0];
   const filteredThemes = themeCat === 'all' ? THEMES : THEMES.filter((t) => t.cat === themeCat);
@@ -119,23 +109,29 @@ export function TopBar() {
     setPreferredTheme(t.id);
     setThemeOpen(false);
     const audio = useAudioStore.getState();
-    if (audio.enabled) {
+    if (audio.enabled && (audio.autoSceneAudio ?? true)) {
       const preset = SOUND_PRESETS.find((p) => p.id === t.id);
       if (preset) audio.applyPreset(preset);
     }
     room.toast(`已切换至「${t.name}」`, t.emoji);
   };
 
-  const cycleMood = () => {
-    const next = MOODS[(currentMoodIdx + 1) % MOODS.length];
-    room.setLightingMood(next.id);
-    room.toast(`灯光氛围已切换为：${next.label}`, '✨');
+  const selectWeatherFx = (fx: 'auto' | 'rain' | 'snow' | 'fireflies' | 'petals', label: string, emoji: string) => {
+    room.setWeatherFx(fx);
+    const audio = useAudioStore.getState();
+    if (audio.enabled) {
+      if (fx === 'rain') audio.setAmbient('rain', Math.max(audio.ambient.rain, 0.5));
+      else if (fx === 'snow') audio.setAmbient('snowwind', Math.max(audio.ambient.snowwind, 0.42));
+      else if (fx === 'fireflies') audio.setAmbient('crickets', Math.max(audio.ambient.crickets, 0.35));
+      else if (fx === 'petals') audio.setAmbient('chimes', Math.max(audio.ambient.chimes, 0.38));
+    }
+    room.toast(`3D 氛围特效：${label}`, emoji);
   };
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex flex-wrap items-center justify-between gap-1.5 p-2.5 md:gap-2 md:px-5 md:py-4">
-      <div className="pointer-events-auto relative flex items-center gap-1.5 md:gap-2">
-        <div className="glass-panel flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-cream-50 md:gap-2 md:px-3.5">
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex flex-wrap items-center justify-between gap-1.5 p-2.5 md:flex-nowrap md:gap-2 md:px-4 md:py-3.5">
+      <div className="pointer-events-auto relative flex shrink-0 items-center gap-1.5">
+        <div className="glass-panel flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-cream-50 md:px-3">
           <Sparkles className="h-3.5 w-3.5 text-amber-300 md:h-4 md:w-4" />
           <span className="hidden py-0.5 font-display text-sm leading-normal tracking-wide sm:inline">FocusTown</span>
           <span className="hidden h-3 w-px bg-white/15 sm:inline-block" />
@@ -145,7 +141,7 @@ export function TopBar() {
             title="选择 3D 场景主题（13 套可选，快捷键 1-9/0）"
             className="flex items-center gap-1 text-xs font-semibold text-amber-200 transition hover:text-amber-100"
           >
-            <span className="max-w-[130px] truncate sm:max-w-none">
+            <span className="max-w-[116px] truncate xl:max-w-[132px]">
               {currentTheme.emoji} {currentTheme.name}
             </span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-80" />
@@ -192,14 +188,73 @@ export function TopBar() {
         )}
 
         <button
-          onClick={cycleMood}
-          title="切换室内灯光氛围（暖灯 / 暮色 / 月光 / 随时间）"
-          aria-label="切换灯光氛围"
-          className="glass-panel flex items-center gap-1 rounded-full px-2 py-1.5 text-xs text-amber-200 transition hover:bg-white/15 md:px-3"
+          id="btn-atmosphere-menu"
+          onClick={() => {
+            setThemeOpen(false);
+            setAtmosOpen((v) => !v);
+          }}
+          title="光影氛围与全场景 3D 天气粒子（细雨 / 飘雪 / 萤火虫 / 樱花瓣）"
+          aria-label="光影与天气"
+          className={`glass-panel flex items-center gap-1 rounded-full px-2 py-1.5 text-xs transition hover:bg-white/15 md:px-3 ${
+            atmosOpen || room.weatherFx !== 'auto' ? 'text-amber-100 ring-1 ring-amber-300/45' : 'text-amber-200'
+          }`}
         >
           <MoodIcon className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{currentMood.label}</span>
         </button>
+
+        {atmosOpen && (
+          <div className="glass-panel absolute left-28 top-12 z-50 w-[268px] rounded-2xl p-3 text-cream-50">
+            <div className="text-[11px] font-bold text-amber-200">室内光影氛围</div>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {MOODS.map((m) => {
+                const Icon = m.icon;
+                const active = room.lightingMood === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    onClick={() => {
+                      room.setLightingMood(m.id);
+                      room.toast(`光影已切换为：${m.label}`, '✨');
+                    }}
+                    className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+                      active ? 'bg-amber-400/25 text-amber-100 ring-1 ring-amber-300/50' : 'bg-white/8 text-cream-200/80 hover:bg-white/15'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-3 text-[11px] font-bold text-amber-200">全场景 3D 天气叠加</div>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  ['auto', '场景默认', '🌿'],
+                  ['rain', '浪漫细雨', '🌧️'],
+                  ['snow', '静谧飘雪', '❄️'],
+                  ['fireflies', '金色萤火', '✨'],
+                  ['petals', '樱花花瓣', '🌸'],
+                ] as const
+              ).map(([fx, label, emoji]) => (
+                <button
+                  key={fx}
+                  id={`btn-weather-${fx}`}
+                  onClick={() => selectWeatherFx(fx, label, emoji)}
+                  className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+                    room.weatherFx === fx
+                      ? 'bg-emerald-400/25 text-emerald-100 ring-1 ring-emerald-300/50'
+                      : 'bg-white/8 text-cream-200/80 hover:bg-white/15'
+                  }`}
+                >
+                  <span>{emoji}</span>
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <button
           onClick={() => room.setPanel('room')}
@@ -223,8 +278,8 @@ export function TopBar() {
       </div>
 
       {/* 中段：视角与沙发位快捷切换（自适应弹性居中，永不与左右栏重叠） */}
-      <div className="pointer-events-auto flex items-center gap-1.5">
-        <div className="glass-panel flex items-center gap-0.5 rounded-full p-1 text-xs md:gap-1">
+      <div className="pointer-events-auto flex shrink-0 items-center gap-1">
+        <div className="glass-panel flex items-center gap-0.5 rounded-full p-1 text-xs">
           <button
             id="btn-cam-overview"
             aria-label="全景视角"
@@ -233,7 +288,7 @@ export function TopBar() {
               room.setWardrobeOpen(false);
               room.setCamera('overview');
             }}
-            className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition md:px-2.5 ${
+            className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition ${
               room.cameraMode === 'overview' ? 'bg-cream-100 text-night-900' : 'text-cream-100/80 hover:bg-white/10'
             }`}
           >
@@ -248,12 +303,28 @@ export function TopBar() {
               room.setWardrobeOpen(false);
               room.setCamera('vista');
             }}
-            className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition md:px-2.5 ${
+            className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition ${
               room.cameraMode === 'vista' ? 'bg-amber-300 text-night-900' : 'text-cream-100/80 hover:bg-white/10'
             }`}
           >
             <Mountain className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">窗景</span>
+          </button>
+          <button
+            id="btn-cam-desk"
+            aria-label="桌前视角"
+            title="书桌第一人称视角 (快捷键 D)：贴近书桌咖啡与桌宠，远眺窗外实景"
+            onClick={() => {
+              room.setWardrobeOpen(false);
+              if (room.mySeat === null) room.sitAt(4);
+              room.setCamera('desk_pov', useUserStore.getState().userId);
+            }}
+            className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition ${
+              room.cameraMode === 'desk_pov' ? 'bg-amber-300 text-night-900' : 'text-cream-100/80 hover:bg-white/10'
+            }`}
+          >
+            <Monitor className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">桌前</span>
           </button>
           <button
             id="btn-cam-me"
@@ -264,7 +335,7 @@ export function TopBar() {
               room.setCamera('focus_character', useUserStore.getState().userId);
             }}
             title="拉近看我 (快捷键 V)"
-            className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition md:px-2.5 ${
+            className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition ${
               room.cameraMode === 'focus_character' ? 'bg-cream-100 text-night-900' : 'text-cream-100/80 hover:bg-white/10'
             }`}
           >
@@ -299,7 +370,7 @@ export function TopBar() {
                   }
                 }
               }}
-              className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition md:px-2.5 ${
+              className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition ${
                 room.mySeat !== null && SEATS[room.theme][room.mySeat]?.chair === 'sofa'
                   ? 'bg-emerald-300 text-night-900'
                   : 'text-cream-100/80 hover:bg-white/10'
@@ -307,7 +378,7 @@ export function TopBar() {
             >
               <Armchair className="h-3.5 w-3.5" />
               <span className="hidden md:inline">
-                {room.mySeat !== null && SEATS[room.theme][room.mySeat]?.chair === 'sofa' ? '在沙发' : '坐沙发'}
+                {room.mySeat !== null && SEATS[room.theme][room.mySeat]?.chair === 'sofa' ? '在沙发' : '沙发'}
               </span>
             </button>
           )}
@@ -315,7 +386,7 @@ export function TopBar() {
       </div>
 
       {/* 右段：咖啡豆衣橱 + 账号 + 工具条 */}
-      <div className="pointer-events-auto flex items-center gap-1.5">
+      <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
         <button
           id="btn-open-wardrobe"
           onClick={() => room.setWardrobeOpen(!room.wardrobeOpen)}

@@ -73,6 +73,7 @@ interface AudioState {
   localIndex: number;
   streamUrl: string;
   chimeStyle: 'windchime' | 'singing_bowl';
+  autoSceneAudio: boolean;
   ambient: Record<AmbientTrack, number>;
   setEnabled: (e: boolean) => void;
   setMusicOn: (on: boolean) => void;
@@ -92,6 +93,7 @@ interface AudioState {
   clearLocalPlaylist: () => void;
   setStreamUrl: (url: string) => void;
   setChimeStyle: (c: 'windchime' | 'singing_bowl') => void;
+  setAutoSceneAudio: (v: boolean) => void;
   setAmbient: (t: AmbientTrack, v: number) => void;
   applyPreset: (p: SoundPreset) => void;
 }
@@ -112,11 +114,13 @@ export const useAudioStore = create<AudioState>()(
       localIndex: 0,
       streamUrl: '',
       chimeStyle: 'singing_bowl',
+      autoSceneAudio: true,
       ambient: { ...ZERO, rain: 0.45, cafe: 0.15 },
       setEnabled: (enabled) => set({ enabled }),
       setMusicOn: (musicOn) => set({ musicOn }),
       setTrack: (trackIndex) => set({ trackIndex }),
       setPlayMode: (playMode) => set({ playMode }),
+      setAutoSceneAudio: (autoSceneAudio) => set({ autoSceneAudio }),
       cyclePlayMode: () => {
         const order: PlayMode[] = ['list', 'shuffle', 'single'];
         const next = order[(order.indexOf(get().playMode) + 1) % order.length];

@@ -1,7 +1,7 @@
 'use client';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { AvatarConfig, BookItem, FocusSessionRecord, GraphicsQuality, ThemeId } from '@/types';
+import type { AvatarConfig, BookItem, FocusSessionRecord, GraphicsQuality, HudSkin, ThemeId } from '@/types';
 import { DEFAULT_AVATAR, DEFAULT_UNLOCKED } from '@/constants/shopItems';
 import { uid } from '@/lib/utils';
 
@@ -13,6 +13,8 @@ export interface UserSettings {
   strictMode: boolean;
   showTimerOnTag: boolean;
   quality: GraphicsQuality;
+  hudSkin?: HudSkin;
+  dndNotes?: boolean;
 }
 
 interface UserState {
@@ -44,6 +46,8 @@ interface UserState {
   stickyNotes: { id: string; author: string; text: string; color: string; emoji: string; createdAt: string }[];
   lastSyncedAt: string | null;
   storageBackend: 'gcp_firestore' | 'supabase_postgres' | 'server_file' | 'local';
+  dailyGoalMinutes: number;
+  setDailyGoalMinutes: (m: number) => void;
   setSyncMeta: (meta: {
     lastSyncedAt?: string | null;
     storageBackend?: 'gcp_firestore' | 'supabase_postgres' | 'server_file' | 'local';
@@ -157,6 +161,8 @@ export const useUserStore = create<UserState>()(
       stickyNotes: DEFAULT_STICKY_NOTES,
       lastSyncedAt: null,
       storageBackend: 'server_file',
+      dailyGoalMinutes: 120,
+      setDailyGoalMinutes: (m) => set({ dailyGoalMinutes: Math.max(15, Math.min(480, Math.round(m))) }),
       setSyncMeta: (meta) =>
         set((prev) => ({
           lastSyncedAt: meta.lastSyncedAt !== undefined ? meta.lastSyncedAt : prev.lastSyncedAt,

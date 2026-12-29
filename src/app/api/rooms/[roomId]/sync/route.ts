@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getRoomHub, sanitizeRoomId } from '@/lib/roomHub';
+import {
+  firestoreListOccupants,
+  firestoreRemoveOccupant,
+  firestoreUpsertOccupant,
+} from '@/lib/roomFirestore';
 import type { RoomOccupant } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -7,7 +12,7 @@ export const runtime = 'nodejs';
 
 /**
  * 同步当前玩家在线状态（入座、沙发位、换装、专注计时、状态标签）或安全离场，
- * 并同步返回房间内最新真人快照作为 SSE 之外的双重保底。
+ * 在 GCP Cloud Run 上自动双写 Cloud Firestore，确保多实例扩容下跨容器实时同屏可见。
  */
 export async function POST(request: Request, context: { params: { roomId: string } }) {
   const roomId = sanitizeRoomId(context.params.roomId);
@@ -20,8 +25,13 @@ export async function POST(request: Request, context: { params: { roomId: string
 
     if (body.action === 'leave') {
       if (body.userId && typeof body.userId === 'string') {
-        const occupants = hub.removeOccupant(roomId, body.userId.slice(0, 64));
-        return NextResponse.json({ ok: true, occupants });
+        const uid = body.userId.slice(0, 64);
+        const localOcc = hub.removeOccupant(roomId, uid);
+        await firestoreRemoveOccupant(roomId, uid);
+        const cloudOcc = await firestoreListOccupants(roomId);
+        const merged = cloudOcc ? { ...cloudOcc, ...localOcc } : localOcc;
+        delete merged[uid];
+        return NextResponse.json({ ok: true, occupants: merged });
       }
       return NextResponse.json({ ok: true, occupants: hub.getSnapshot(roomId) });
     }
@@ -44,8 +54,16 @@ export async function POST(request: Request, context: { params: { roomId: string
       isBot: false,
     };
 
-    const occupants = hub.upsertOccupant(roomId, sanitized);
-    return NextResponse.json({ ok: true, occupants, onlineCount: Object.keys(occupants).length });
+    const localOcc = hub.upsertOccupant(roomId, sanitized);
+    const syncedCloud = await firestoreUpsertOccupant(roomId, sanitized);
+    const cloudOcc = syncedCloud ? await firestoreListOccupants(roomId) : null;
+    const occupants = cloudOcc ? { ...cloudOcc, ...localOcc } : localOcc;
+    return NextResponse.json({
+      ok: true,
+      occupants,
+      onlineCount: Object.keys(occupants).length,
+      crossInstance: syncedCloud,
+    });
   } catch {
     return NextResponse.json({ ok: false, error: 'bad json' }, { status: 400 });
   }

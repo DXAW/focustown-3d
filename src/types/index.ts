@@ -1,4 +1,4 @@
-export type CameraMode = 'overview' | 'vista' | 'focus_character' | 'wardrobe';
+export type CameraMode = 'overview' | 'vista' | 'desk_pov' | 'focus_character' | 'wardrobe';
 export type TimerMode = 'pomodoro' | 'stopwatch' | 'reading';
 export type UserFocusState = 'idle' | 'focusing' | 'break';
 export type ThemeId =
@@ -17,6 +17,7 @@ export type ThemeId =
   | 'beijing_siheyuan';
 export type LightingMood = 'warm' | 'dusk' | 'moonlight' | 'auto';
 export type GraphicsQuality = 'low' | 'medium' | 'cinema';
+export type HudSkin = 'warm_gold' | 'celadon' | 'frost_blue' | 'rose_dusk';
 
 export type HairStyle = 'short' | 'bun' | 'bob' | 'curly';
 export type Headwear = 'none' | 'beret' | 'headphones' | 'bear_ears' | 'bucket_hat' | 'cat_ears' | 'beanie' | 'astronaut';
@@ -74,7 +75,7 @@ export interface BookItem {
   status: 'reading' | 'finished';
 }
 
-export type ReactionType = 'coffee' | 'cheer' | 'team';
+export type ReactionType = 'coffee' | 'cheer' | 'team' | 'note';
 
 export interface ReactionEvent {
   id: string;
@@ -83,6 +84,7 @@ export interface ReactionEvent {
   fromName: string;
   toId: string;
   at: number;
+  note?: string;
 }
 
 export interface SeatDef {

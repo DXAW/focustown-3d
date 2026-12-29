@@ -1,13 +1,16 @@
 'use client';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Coffee, Sparkles, Search, Link2, Shirt } from 'lucide-react';
+import { Coffee, Sparkles, Search, Link2, Shirt, Send } from 'lucide-react';
 import { useRoomStore } from '@/stores/useRoomStore';
 import { useUserStore } from '@/stores/useUserStore';
 import { useSeatedOccupants } from '@/stores/selectors';
 import { sendReaction } from '@/lib/useRoomRuntime';
 import { clamp } from '@/lib/utils';
 
-/** 点击 3D 角色弹出的无打扰轻互动菜单（SPEC §4.1） */
+const QUICK_NOTES = ['一起冲完这轮！', '辛苦啦喝口水', '加油必上岸！'];
+
+/** 点击 3D 角色弹出的无打扰轻互动菜单（含静音传纸条） */
 export function OccupantMenu() {
   const menu = useRoomStore((s) => s.menu);
   const openMenu = useRoomStore((s) => s.openMenu);
@@ -15,22 +18,33 @@ export function OccupantMenu() {
   const setWardrobeOpen = useRoomStore((s) => s.setWardrobeOpen);
   const selfId = useUserStore((s) => s.userId);
   const occupants = useSeatedOccupants();
+  const [noteText, setNoteText] = useState('');
 
   const target = menu ? occupants.find((o) => o.userId === menu.userId) : null;
   const isSelf = target?.userId === selfId;
 
-  const left = menu && typeof window !== 'undefined' ? clamp(menu.x - 105, 12, window.innerWidth - 224) : 0;
-  const top = menu && typeof window !== 'undefined' ? clamp(menu.y - 140, 64, window.innerHeight - 210) : 0;
+  const left = menu && typeof window !== 'undefined' ? clamp(menu.x - 115, 12, window.innerWidth - 256) : 0;
+  const top = menu && typeof window !== 'undefined' ? clamp(menu.y - 160, 64, window.innerHeight - 310) : 0;
+
+  const sendNote = (msg: string) => {
+    if (!target) return;
+    const clean = msg.trim().slice(0, 20);
+    if (!clean) return;
+    sendReaction(target.userId, 'note', clean);
+    setNoteText('');
+    openMenu(null);
+  };
 
   return (
     <AnimatePresence>
       {menu && target && (
         <motion.div
+          id="occupant-menu-popover"
           initial={{ opacity: 0, scale: 0.9, y: 6 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9 }}
           style={{ left, top }}
-          className="glass-panel pointer-events-auto fixed z-40 w-[210px] rounded-2xl p-2.5 text-cream-50"
+          className="glass-panel pointer-events-auto fixed z-40 w-[238px] rounded-2xl p-2.5 text-cream-50"
         >
           <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5 text-xs">
             <span className="truncate font-bold text-amber-200">
@@ -70,6 +84,46 @@ export function OccupantMenu() {
                     }}
                   />
                 )}
+
+                {/* 静音传纸条（限 20 字，无打扰微社交） */}
+                <div className="mt-1.5 rounded-xl bg-white/[0.06] p-2">
+                  <div className="mb-1 text-[10px] font-semibold text-amber-200/85">💌 递静音小纸条（限 20 字）</div>
+                  <div className="mb-1.5 flex flex-wrap gap-1">
+                    {QUICK_NOTES.map((preset) => (
+                      <button
+                        key={preset}
+                        onClick={() => sendNote(preset)}
+                        className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] text-cream-100 transition hover:bg-amber-400/25 hover:text-amber-100"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      sendNote(noteText);
+                    }}
+                    className="flex items-center gap-1"
+                  >
+                    <input
+                      id="input-silent-note"
+                      type="text"
+                      maxLength={20}
+                      value={noteText}
+                      onChange={(e) => setNoteText(e.target.value)}
+                      placeholder="写句轻声鼓励…"
+                      className="min-w-0 flex-1 rounded-lg bg-black/30 px-2 py-1 text-[11px] text-cream-50 placeholder:text-cream-200/45 outline-none focus:ring-1 focus:ring-amber-300/60"
+                    />
+                    <button
+                      type="submit"
+                      aria-label="递出纸条"
+                      className="rounded-lg bg-amber-400 p-1.5 text-night-900 transition hover:bg-amber-300"
+                    >
+                      <Send className="h-3 w-3" />
+                    </button>
+                  </form>
+                </div>
               </>
             ) : (
               <MenuBtn

@@ -14,6 +14,7 @@ import { FriendTether } from './FriendTether';
 import { SkyDome } from './SkyDome';
 import { CelebrationBurst } from './CelebrationBurst';
 import { AmbientDustMotes, StickyNoteBoard3D } from './RoomDecor';
+import { WeatherOverlay3D } from './WeatherOverlay3D';
 import type { LightingMood, ThemeId } from '@/types';
 
 function resolveBoardPos(theme: ThemeId): [number, number, number] {
@@ -193,6 +194,7 @@ export function StudyCanvas() {
         <StickyNoteBoard3D position={resolveBoardPos(theme)} notes={stickyNotes} />
         <CelebrationBurst />
         {effectiveQuality !== 'low' && <AmbientDustMotes />}
+        <WeatherOverlay3D />
 
         {effectiveQuality === 'cinema' && (
           <EffectComposer multisampling={0}>

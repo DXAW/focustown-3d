@@ -77,22 +77,45 @@ export function AudioMixerPopover() {
           exit={{ opacity: 0, y: 12, scale: 0.96 }}
           className="glass-panel pointer-events-auto fixed bottom-20 left-3 right-3 z-40 max-h-[72vh] overflow-y-auto rounded-2xl p-4 text-cream-50 md:bottom-[264px] md:left-auto md:right-5 md:top-auto md:max-h-[calc(100vh-336px)] md:w-[376px]"
         >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-bold">
-              <Music className="h-4 w-4 text-amber-300" />
-              治愈音乐与白噪音混音台
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs font-bold text-cream-50">
+              <Music className="h-4 w-4 shrink-0 text-amber-300" />
+              <span>声景与音乐混音台</span>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                id="btn-toggle-scene-audio"
+                onClick={() => {
+                  const next = !(audio.autoSceneAudio ?? true);
+                  audio.setAutoSceneAudio(next);
+                  useRoomStore
+                    .getState()
+                    .toast(
+                      next
+                        ? '已开启「场景音乐联动」：切换房间自动匹配专属配乐与白噪音 🎧'
+                        : '已切换「锁歌漫游」：切换 13 个房间时保持当前曲目不断流 🔒',
+                      next ? '🎧' : '🔒'
+                    );
+                }}
+                title="开启时切换 3D 场景自动匹配对应配乐与白噪音；关闭时锁定当前曲目漫游各房间"
+                className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                  (audio.autoSceneAudio ?? true)
+                    ? 'bg-amber-400/20 text-amber-200 hover:bg-amber-400/30'
+                    : 'bg-sky-400/20 text-sky-200 hover:bg-sky-400/30'
+                }`}
+              >
+                {(audio.autoSceneAudio ?? true) ? '🎧 场景联动' : '🔒 锁歌漫游'}
+              </button>
               <button
                 onClick={() => unlockAnd(() => audio.setEnabled(!audio.enabled))}
-                className={`rounded-lg px-2 py-1 text-xs font-medium ${
+                className={`flex shrink-0 items-center whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium ${
                   audio.enabled ? 'bg-emerald-400/25 text-emerald-200' : 'bg-white/10 text-cream-200/70'
                 }`}
               >
-                {audio.enabled ? <Volume2 className="inline h-3.5 w-3.5" /> : <VolumeX className="inline h-3.5 w-3.5" />}
+                {audio.enabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
                 <span className="ml-1">{audio.enabled ? '已开启' : '静音'}</span>
               </button>
-              <button onClick={() => setOpen(false)} className="rounded-lg p-1 text-cream-200/70 hover:bg-white/10">
+              <button onClick={() => setOpen(false)} className="shrink-0 rounded-lg p-1 text-cream-200/70 hover:bg-white/10">
                 <X className="h-4 w-4" />
               </button>
             </div>

@@ -15,7 +15,7 @@
   }
 }
 
-/* 商业级桌面黑曜暖光磨砂玻璃面板 */
+/* 商业级桌面黑曜暖光磨砂玻璃面板（支持 4 套 HUD 皮肤一键切换） */
 .glass-panel {
   background: linear-gradient(155deg, rgba(22, 27, 46, 0.8), rgba(13, 17, 30, 0.84));
   backdrop-filter: blur(22px) saturate(1.35);
@@ -24,6 +24,34 @@
   box-shadow:
     0 18px 46px -14px rgba(5, 8, 20, 0.72),
     inset 0 1px 0 rgba(255, 248, 232, 0.14);
+  transition: background 0.35s ease, border-color 0.35s ease;
+}
+
+/* 宋瓷青绿皮肤：适配江南烟雨茶舍 / 故宫秋韵 / 森林图书馆 */
+[data-hud-skin='celadon'] .glass-panel {
+  background: linear-gradient(155deg, rgba(16, 40, 38, 0.82), rgba(9, 24, 24, 0.86));
+  border-color: rgba(158, 232, 208, 0.22);
+  box-shadow:
+    0 18px 46px -14px rgba(4, 18, 16, 0.74),
+    inset 0 1px 0 rgba(186, 250, 228, 0.16);
+}
+
+/* 雪夜冰蓝皮肤：适配纽约雪夜 / 雪林木屋 / 星际观测舱 */
+[data-hud-skin='frost_blue'] .glass-panel {
+  background: linear-gradient(155deg, rgba(17, 32, 58, 0.82), rgba(9, 17, 34, 0.86));
+  border-color: rgba(168, 214, 255, 0.24);
+  box-shadow:
+    0 18px 46px -14px rgba(4, 12, 30, 0.76),
+    inset 0 1px 0 rgba(206, 232, 255, 0.18);
+}
+
+/* 暮光绯樱皮肤：适配樱花天台 / 海边慢车 / 上海外滩 */
+[data-hud-skin='rose_dusk'] .glass-panel {
+  background: linear-gradient(155deg, rgba(42, 22, 38, 0.82), rgba(24, 12, 24, 0.86));
+  border-color: rgba(255, 196, 214, 0.24);
+  box-shadow:
+    0 18px 46px -14px rgba(24, 6, 18, 0.74),
+    inset 0 1px 0 rgba(255, 216, 228, 0.16);
 }
 
 .nametag {

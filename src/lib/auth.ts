@@ -30,6 +30,7 @@ export interface AccountSnapshot {
   journalEntries?: Record<string, { mood: string; note: string; updatedAt: string }>;
   todos?: TodoItem[];
   activePlan?: SavedStudyPlan | null;
+  dailyGoalMinutes?: number;
 }
 
 export interface AuthSession {

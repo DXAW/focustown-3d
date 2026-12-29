@@ -1,18 +1,23 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Play, Pause, Square, SkipForward, ChevronDown, ChevronUp, BookOpen, Timer, Clock, Sparkles, PictureInPicture2 } from 'lucide-react';
+import { Play, Pause, Square, SkipForward, ChevronDown, ChevronUp, BookOpen, Timer, Clock, Sparkles, PictureInPicture2, Target, Command } from 'lucide-react';
 import { useTimerStore, PRESETS } from '@/stores/useTimerStore';
 import { useUserStore } from '@/stores/useUserStore';
 import { useRoomStore } from '@/stores/useRoomStore';
 import { STATUS_TAGS } from '@/constants/shopItems';
-import { formatClock } from '@/lib/utils';
+import { dayKey, formatClock } from '@/lib/utils';
 import { toggleDocumentPiP } from '@/lib/pipController';
 import type { TimerMode } from '@/types';
+
+const GOAL_STEPS = [60, 90, 120, 180, 240];
 
 export function TimerDock() {
   const timer = useTimerStore();
   const books = useUserStore((s) => s.books);
+  const sessions = useUserStore((s) => s.sessions);
+  const dailyGoalMinutes = useUserStore((s) => s.dailyGoalMinutes ?? 120);
+  const setDailyGoalMinutes = useUserStore((s) => s.setDailyGoalMinutes);
   const statusTag = useUserStore((s) => s.statusTag);
   const setStatusTag = useUserStore((s) => s.setStatusTag);
   const pureMode = useRoomStore((s) => s.pureMode);
@@ -56,6 +61,22 @@ export function TimerDock() {
       ? Math.max(0, Math.min(100, ((totalPhaseMs - displayMs) / totalPhaseMs) * 100))
       : 0;
 
+  const todayStr = dayKey(new Date());
+  const completedTodayMin = sessions.reduce(
+    (sum, s) => (dayKey(new Date(s.completedAt)) === todayStr ? sum + s.durationMinutes : sum),
+    0
+  );
+  const liveFocusMin = timer.phase === 'focus' ? Math.floor(timer.getFocusElapsed() / 60000) : 0;
+  const todayTotalMin = completedTodayMin + liveFocusMin;
+  const goalPct = Math.min(100, Math.round((todayTotalMin / Math.max(15, dailyGoalMinutes)) * 100));
+
+  const cycleDailyGoal = () => {
+    const idx = GOAL_STEPS.indexOf(dailyGoalMinutes);
+    const next = GOAL_STEPS[(idx + 1) % GOAL_STEPS.length];
+    setDailyGoalMinutes(next);
+    useRoomStore.getState().toast(`今日专注目标已设为 ${next} 分钟 🎯`, '🎯');
+  };
+
   return (
     <motion.aside
       initial={{ opacity: 0, y: 18 }}
@@ -75,7 +96,7 @@ export function TimerDock() {
             />
           </div>
         )}
-        {/* 顶部：模式状态 + 悬浮小窗 + 折叠 */}
+        {/* 顶部：模式状态 + 快捷指令 + 悬浮小窗 + 折叠 */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-medium text-cream-200/90">
             <span
@@ -114,6 +135,14 @@ export function TimerDock() {
                 5s演示
               </button>
             )}
+            <button
+              id="btn-open-command"
+              onClick={() => useRoomStore.getState().setCommandOpen(true)}
+              title="全局快捷指令面板 (⌘K / Ctrl+K)"
+              className="hidden items-center gap-0.5 rounded-lg bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cream-200/85 transition hover:bg-amber-300/20 hover:text-amber-200 md:inline-flex"
+            >
+              <Command className="h-2.5 w-2.5" />K
+            </button>
             <button
               id="btn-pip-float"
               onClick={async () => {
@@ -201,6 +230,42 @@ export function TimerDock() {
                 </button>
               </>
             )}
+          </div>
+        </div>
+
+        {/* 今日专注目标进度条（点击可切换 60/90/120/180/240 分钟目标） */}
+        <div className="mt-2.5">
+          <div className="mb-1 flex items-center justify-between text-[11px]">
+            <button
+              id="btn-daily-goal"
+              onClick={cycleDailyGoal}
+              title="点击切换今日目标时长（60 / 90 / 120 / 180 / 240 分钟）"
+              className="flex items-center gap-1 text-cream-200/80 transition hover:text-amber-200"
+            >
+              <Target className="h-3 w-3 text-amber-300" />
+              <span>
+                今日目标 <strong className="font-mono text-cream-50">{todayTotalMin}</strong> / {dailyGoalMinutes} 分钟
+              </span>
+            </button>
+            <button
+              onClick={() => useRoomStore.getState().setPanel('leaderboard')}
+              className={`font-mono text-[10px] font-semibold transition hover:underline ${
+                goalPct >= 100 ? 'text-emerald-300' : 'text-amber-200/85'
+              }`}
+              title="查看今日小镇专注榜单"
+            >
+              {goalPct >= 100 ? '🎉 已达标 · 榜单' : `${goalPct}% · 榜单`}
+            </button>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${
+                goalPct >= 100
+                  ? 'bg-gradient-to-r from-emerald-300 via-teal-300 to-amber-300'
+                  : 'bg-gradient-to-r from-amber-300/90 to-orange-300/90'
+              }`}
+              style={{ width: `${Math.max(goalPct > 0 ? 4 : 0, goalPct)}%` }}
+            />
           </div>
         </div>
 
