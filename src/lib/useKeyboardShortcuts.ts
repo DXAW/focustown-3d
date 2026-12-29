@@ -4,7 +4,7 @@ import { useRoomStore } from '@/stores/useRoomStore';
 import { useUserStore } from '@/stores/useUserStore';
 import { useTimerStore } from '@/stores/useTimerStore';
 import { useAudioStore, SOUND_PRESETS } from '@/stores/useAudioStore';
-import { getAudioEngine } from './audioEngine';
+import { getAudioEngine, MUSIC_TRACKS } from './audioEngine';
 import type { ThemeId } from '@/types';
 
 const THEME_KEYS: ThemeId[] = [
@@ -52,8 +52,19 @@ export function useKeyboardShortcuts() {
       } else if (e.key === 'm' || e.key === 'M') {
         const audio = useAudioStore.getState();
         getAudioEngine()?.ensure();
-        audio.setEnabled(!audio.enabled);
-        room.toast(!audio.enabled ? '声音已开启 🎵' : '已静音 🔇');
+        const nextOn = !audio.enabled;
+        audio.setEnabled(nextOn);
+        if (nextOn && !audio.musicOn) audio.setMusicOn(true);
+        room.toast(nextOn ? '声音已开启 🎵' : '已静音 🔇');
+      } else if (e.key === '[' || e.key === ']') {
+        const audio = useAudioStore.getState();
+        getAudioEngine()?.ensure();
+        const delta = e.key === ']' ? 1 : -1;
+        const nextIdx = (audio.trackIndex + delta + MUSIC_TRACKS.length) % MUSIC_TRACKS.length;
+        audio.setEnabled(true);
+        audio.setMusicOn(true);
+        audio.setTrack(nextIdx);
+        room.toast(`切歌：${MUSIC_TRACKS[nextIdx].name}`, '💿');
       } else if ((e.key >= '1' && e.key <= '9') || e.key === '0') {
         const idx = e.key === '0' ? 9 : Number(e.key) - 1;
         const next = THEME_KEYS[idx];

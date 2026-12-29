@@ -124,10 +124,38 @@ export function useRoomRuntime(roomId: string) {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
-  // 3. Realtime 联机连接（Supabase 或 BroadcastChannel）
+  // 3. Realtime 联机连接（Supabase 或内置服务端实时联机枢纽）
   useEffect(() => {
+    let seenPeerIds = new Set<string>();
+    let firstSync = true;
+
     const adapter = connectRoom(roomId, userId, {
-      onSync: (occ) => useRoomStore.getState().setRemote(occ),
+      onSync: (occ) => {
+        const store = useRoomStore.getState();
+        store.setRemote(occ);
+
+        // 实时新朋友入室提醒
+        const incomingIds = new Set(Object.keys(occ));
+        if (!firstSync) {
+          Object.values(occ).forEach((peer) => {
+            if (!seenPeerIds.has(peer.userId) && peer.seatIndex >= 0) {
+              store.toast(`${peer.nickname} 悄悄走进了自习室，正在${peer.statusTag} 👋`, '✨');
+            }
+          });
+        }
+        firstSync = false;
+        seenPeerIds = incomingIds;
+
+        // 真人座位冲突自动礼让（若两位真人恰好落到同一座位，ID 较大者自动换到最近空座）
+        if (store.mySeat !== null) {
+          const conflict = Object.values(occ).find((p) => p.seatIndex === store.mySeat);
+          if (conflict && userId > conflict.userId) {
+            const occupied = new Set<number>(Object.values(occ).map((p) => p.seatIndex));
+            const free = Array.from({ length: SEAT_COUNT }, (_, i) => i).find((i) => !occupied.has(i));
+            if (free !== undefined) store.sitAt(free);
+          }
+        }
+      },
       onReaction: (ev) => {
         const store = useRoomStore.getState();
         store.pushReaction(ev);
@@ -197,21 +225,55 @@ export function useRoomRuntime(roomId: string) {
     return () => clearInterval(id);
   }, [ambientBots, remote, mySeat, roomId]);
 
-  // 5. 音频引擎与 useAudioStore 同步（全部 10 轨白噪音 + 10 首音乐）
+  // 5. 音频引擎与 useAudioStore 同步（10 轨白噪音 + 10 首音乐 + 独立黑胶底噪 + 多文件本地歌单连播）
   const audio = useAudioStore();
   useEffect(() => {
-    if (!audio.enabled) return;
     const eng = getAudioEngine();
     if (!eng) return;
+    if (!audio.enabled) {
+      eng.setMaster(0);
+      eng.setMusic(false, MUSIC_TRACKS[audio.trackIndex] ?? MUSIC_TRACKS[0]);
+      eng.setVinylCrackle(false, 0);
+      return;
+    }
     eng.ensure();
     eng.setMaster(audio.masterVolume);
     eng.setMusicVolume(audio.musicVolume);
+    eng.setVinylCrackle(audio.vinylCrackle, audio.vinylLevel);
+    eng.setOnCustomEnded(() => {
+      const cur = useAudioStore.getState();
+      if (cur.localPlaylist.length > 1) {
+        cur.stepLocalTrack(1);
+      }
+    });
+    eng.setOnBuiltInEnded(() => {
+      const cur = useAudioStore.getState();
+      if (cur.playMode === 'single') return;
+      const nextIdx = cur.advanceTrack(MUSIC_TRACKS.length, 1);
+      const nextTrack = MUSIC_TRACKS[nextIdx];
+      if (nextTrack) {
+        useRoomStore.getState().toast(`自动连播下一首：${nextTrack.name}`, '🎵');
+      }
+    });
     const track = MUSIC_TRACKS[audio.trackIndex] ?? MUSIC_TRACKS[0];
-    eng.setMusic(audio.musicOn, audio.customUrl ? { ...track, src: audio.customUrl } : track);
+    const loopSingle = audio.playMode === 'single' || (!!audio.customUrl && audio.localPlaylist.length <= 1);
+    eng.setMusic(audio.musicOn, audio.customUrl ? { ...track, src: audio.customUrl } : track, loopSingle);
     (['rain', 'cafe', 'keyboard', 'fire', 'ocean', 'train', 'crickets', 'chimes', 'snowwind', 'harbor'] as AmbientTrack[]).forEach((t) =>
       eng.setAmbient(t, audio.ambient[t] ?? 0),
     );
-  }, [audio.enabled, audio.masterVolume, audio.musicVolume, audio.musicOn, audio.trackIndex, audio.customUrl, audio.ambient]);
+  }, [
+    audio.enabled,
+    audio.masterVolume,
+    audio.musicVolume,
+    audio.musicOn,
+    audio.trackIndex,
+    audio.playMode,
+    audio.customUrl,
+    audio.localPlaylist.length,
+    audio.vinylCrackle,
+    audio.vinylLevel,
+    audio.ambient,
+  ]);
 
   // 6. 已登录正式账号自动防抖同步（云端 Supabase / 本地加密多账号库）
   const accountEmail = useUserStore((s) => s.accountEmail);

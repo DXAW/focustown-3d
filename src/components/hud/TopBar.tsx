@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Camera,
   User,
@@ -24,26 +24,47 @@ import {
   Cat,
   Wind,
   Mountain,
+  Armchair,
+  StickyNote,
+  Aperture,
+  MonitorDown,
+  LogOut,
 } from 'lucide-react';
 import { useRoomStore } from '@/stores/useRoomStore';
 import { useUserStore } from '@/stores/useUserStore';
 import { useAudioStore, SOUND_PRESETS } from '@/stores/useAudioStore';
 import { useTodoStore } from '@/stores/useTodoStore';
 import { useSeatedOccupants } from '@/stores/selectors';
+import { SEATS } from '@/constants/seats';
+import { playChime } from '@/lib/audioEngine';
+import { signOutAccount } from '@/lib/auth';
 import { dayKey } from '@/lib/utils';
+import { subscribePWAInstall, triggerPWAInstall } from '@/components/hud/MiniPiPOverlay';
 import type { LightingMood, PetKind, ThemeId } from '@/types';
 
-const THEMES: { id: ThemeId; name: string; emoji: string; desc: string }[] = [
-  { id: 'manhattan_park', name: '曼哈顿中央公园雨夜', emoji: '🌃', desc: '高空俯瞰 · 树海与湿润大道' },
-  { id: 'nyc_winter', name: '纽约第五大道雪夜', emoji: '🎄', desc: '帝国大厦 · 飘雪圣诞树街景' },
-  { id: 'snow_chalet', name: '金色晨曦雪林木屋', emoji: '🏔️', desc: '晨光光柱 · 炊烟童话雪屋' },
-  { id: 'harbor_cafe', name: '港口灯塔咖啡馆', emoji: '⚓', desc: '旋转灯塔 · 港湾帆船船钟' },
-  { id: 'rainy_cafe', name: '雨夜 24H 便利店', emoji: '🌧️', desc: '窗外细雨 · 雨夜高楼' },
-  { id: 'night_study', name: '深夜亮灯书房', emoji: '📚', desc: '观星长桌 · 睡觉橘猫' },
-  { id: 'coastal_train', name: '海边慢车', emoji: '🚃', desc: '黄昏海浪 · 复古车厢' },
-  { id: 'forest_lib', name: '森林图书馆', emoji: '🌲', desc: '雾林青山 · 飘浮萤火' },
-  { id: 'sakura_rooftop', name: '樱花天台', emoji: '🌸', desc: '远眺富士 · 暮色花瓣' },
-  { id: 'space_pod', name: '星际观测舱', emoji: '🚀', desc: '蔚蓝地球 · 轨道星海' },
+type ThemeCategory = 'all' | 'china' | 'city' | 'nature';
+
+const THEMES: { id: ThemeId; name: string; emoji: string; desc: string; cat: Exclude<ThemeCategory, 'all'> }[] = [
+  { id: 'jiangnan_teahouse', name: '江南烟雨茶舍', emoji: '🏮', desc: '小桥乌篷 · 粉墙黛瓦烟雨', cat: 'china' },
+  { id: 'shanghai_bund', name: '上海外滩陆家嘴', emoji: '🌆', desc: '东方明珠 · 黄浦江夜游船', cat: 'china' },
+  { id: 'beijing_siheyuan', name: '故宫秋韵红墙书院', emoji: '🍂', desc: '红墙金瓦 · 百年银杏落叶', cat: 'china' },
+  { id: 'nyc_winter', name: '纽约第五大道雪夜', emoji: '🎄', desc: '实景雪街 · 圣诞树与暖炉', cat: 'city' },
+  { id: 'manhattan_park', name: '曼哈顿中央公园雨夜', emoji: '🌃', desc: '高空俯瞰 · 树海与湿润大道', cat: 'city' },
+  { id: 'snow_chalet', name: '金色晨曦雪林木屋', emoji: '🏔️', desc: '晨光光柱 · 炊烟童话雪屋', cat: 'nature' },
+  { id: 'harbor_cafe', name: '港口灯塔咖啡馆', emoji: '⚓', desc: '旋转灯塔 · 港湾帆船船钟', cat: 'nature' },
+  { id: 'rainy_cafe', name: '雨夜 24H 便利店', emoji: '🌧️', desc: '窗外细雨 · 雨夜高楼', cat: 'city' },
+  { id: 'night_study', name: '深夜亮灯书房', emoji: '📚', desc: '观星长桌 · 睡觉橘猫', cat: 'city' },
+  { id: 'coastal_train', name: '海边慢车', emoji: '🚃', desc: '黄昏海浪 · 复古车厢', cat: 'nature' },
+  { id: 'forest_lib', name: '森林图书馆', emoji: '🌲', desc: '雾林青山 · 飘浮萤火', cat: 'nature' },
+  { id: 'sakura_rooftop', name: '樱花天台', emoji: '🌸', desc: '远眺富士 · 暮色花瓣', cat: 'nature' },
+  { id: 'space_pod', name: '星际观测舱', emoji: '🚀', desc: '蔚蓝地球 · 轨道星海', cat: 'nature' },
+];
+
+const THEME_TABS: { id: ThemeCategory; label: string }[] = [
+  { id: 'all', label: '全部 13 景' },
+  { id: 'china', label: '🇨🇳 国风' },
+  { id: 'city', label: '🏙️ 都市' },
+  { id: 'nature', label: '🏔️ 自然' },
 ];
 
 const MOODS: { id: LightingMood; label: string; icon: typeof Sun }[] = [
@@ -53,7 +74,7 @@ const MOODS: { id: LightingMood; label: string; icon: typeof Sun }[] = [
   { id: 'auto', label: '随时间', icon: Clock },
 ];
 
-/** 顶部极简毛玻璃 HUD 工具栏（桌面完整 / 移动极简） */
+/** 顶部三段式对称毛玻璃 HUD 工具栏（左：场景/灯光/联机 · 中：机位/沙发 · 右：衣橱/账号/工具） */
 export function TopBar() {
   const room = useRoomStore();
   const beans = useUserStore((s) => s.beans);
@@ -67,6 +88,10 @@ export function TopBar() {
   const todoRemaining = useTodoStore((s) => s.items.filter((i) => !i.done).length);
   const occupants = useSeatedOccupants();
   const [themeOpen, setThemeOpen] = useState(false);
+  const [themeCat, setThemeCat] = useState<ThemeCategory>('all');
+  const [pwaReady, setPwaReady] = useState(false);
+
+  useEffect(() => subscribePWAInstall(setPwaReady), []);
 
   if (room.pureMode) {
     return (
@@ -83,6 +108,7 @@ export function TopBar() {
   }
 
   const currentTheme = THEMES.find((t) => t.id === room.theme) ?? THEMES[0];
+  const filteredThemes = themeCat === 'all' ? THEMES : THEMES.filter((t) => t.cat === themeCat);
   const currentMoodIdx = MOODS.findIndex((m) => m.id === room.lightingMood);
   const currentMood = MOODS[currentMoodIdx] ?? MOODS[0];
   const MoodIcon = currentMood.icon;
@@ -107,7 +133,7 @@ export function TopBar() {
   };
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex flex-wrap items-center justify-between gap-1.5 p-2.5 md:gap-2 md:p-4">
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex flex-wrap items-center justify-between gap-1.5 p-2.5 md:gap-2 md:px-5 md:py-4">
       <div className="pointer-events-auto relative flex items-center gap-1.5 md:gap-2">
         <div className="glass-panel flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-cream-50 md:gap-2 md:px-3.5">
           <Sparkles className="h-3.5 w-3.5 text-amber-300 md:h-4 md:w-4" />
@@ -116,8 +142,8 @@ export function TopBar() {
           <button
             id="btn-switch-theme"
             onClick={() => setThemeOpen((o) => !o)}
-            title="选择 3D 场景主题（10 套可选，快捷键 1-9/0）"
-            className="flex items-center gap-1 text-xs font-medium text-amber-200 transition hover:text-amber-100"
+            title="选择 3D 场景主题（13 套可选，快捷键 1-9/0）"
+            className="flex items-center gap-1 text-xs font-semibold text-amber-200 transition hover:text-amber-100"
           >
             <span className="max-w-[130px] truncate sm:max-w-none">
               {currentTheme.emoji} {currentTheme.name}
@@ -127,16 +153,31 @@ export function TopBar() {
         </div>
 
         {themeOpen && (
-          <div className="glass-panel absolute left-0 top-11 z-50 max-h-[72vh] w-[280px] overflow-y-auto rounded-2xl p-2 text-cream-50 sm:w-[460px]">
-            <div className="px-2 py-1 text-[11px] font-semibold text-cream-200/70">选择 3D 沉浸远景场景（10 套 · 点右上「窗景」直面窗外风光）</div>
-            <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
-              {THEMES.map((t) => (
+          <div className="glass-panel absolute left-0 top-12 z-50 max-h-[72vh] w-[290px] overflow-y-auto rounded-2xl p-2.5 text-cream-50 sm:w-[480px]">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 px-1 pb-2 border-b border-white/10">
+              <span className="text-[11px] font-semibold text-cream-200/80">沉浸 3D 窗景自习室</span>
+              <div className="flex items-center gap-1">
+                {THEME_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setThemeCat(tab.id)}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
+                      themeCat === tab.id ? 'bg-amber-400 text-night-900 font-bold' : 'bg-white/8 text-cream-200/75 hover:bg-white/15'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {filteredThemes.map((t) => (
                 <button
                   key={t.id}
                   id={`btn-theme-${t.id}`}
                   onClick={() => selectTheme(t)}
-                  className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left transition ${
-                    room.theme === t.id ? 'bg-amber-400/25 text-amber-100 ring-1 ring-amber-300/40' : 'hover:bg-white/10'
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
+                    room.theme === t.id ? 'bg-amber-400/25 text-amber-100 ring-1 ring-amber-300/50' : 'bg-white/[0.03] hover:bg-white/10'
                   }`}
                 >
                   <span className="text-lg">{t.emoji}</span>
@@ -154,7 +195,7 @@ export function TopBar() {
           onClick={cycleMood}
           title="切换室内灯光氛围（暖灯 / 暮色 / 月光 / 随时间）"
           aria-label="切换灯光氛围"
-          className="glass-panel flex items-center gap-1 rounded-full px-2 py-1.5 text-xs text-amber-200 hover:bg-white/15 md:px-2.5"
+          className="glass-panel flex items-center gap-1 rounded-full px-2 py-1.5 text-xs text-amber-200 transition hover:bg-white/15 md:px-3"
         >
           <MoodIcon className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{currentMood.label}</span>
@@ -162,18 +203,26 @@ export function TopBar() {
 
         <button
           onClick={() => room.setPanel('room')}
-          className="glass-panel hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-cream-100 hover:bg-white/15 sm:flex"
-          title="创建或加入好友密码房"
+          className="glass-panel hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-cream-100 transition hover:bg-white/15 sm:flex"
+          title="实时跨设备联机 · 点击创建或加入好友密码房"
         >
-          <span className={`h-2 w-2 rounded-full ${room.connection === 'supabase' ? 'bg-emerald-400' : 'bg-amber-300'}`} />
+          <span
+            className={`h-2 w-2 rounded-full ${
+              room.connection === 'supabase' || room.connection === 'server' ? 'bg-emerald-400' : 'bg-amber-300'
+            }`}
+          />
           <Users className="h-3.5 w-3.5" />
-          <span>{occupants.length} 人在座</span>
+          <span>
+            {occupants.length} 人在座
+            {Object.keys(room.remote).length > 0 ? `（${Object.keys(room.remote).length + 1} 真人）` : ''}
+          </span>
           {room.roomId !== 'public' && (
             <span className="rounded bg-amber-400/25 px-1.5 py-0.5 font-mono text-[11px] text-amber-200">#{room.roomId}</span>
           )}
         </button>
       </div>
 
+      {/* 中段：视角与沙发位快捷切换（自适应弹性居中，永不与左右栏重叠） */}
       <div className="pointer-events-auto flex items-center gap-1.5">
         <div className="glass-panel flex items-center gap-0.5 rounded-full p-1 text-xs md:gap-1">
           <button
@@ -222,8 +271,51 @@ export function TopBar() {
             <User className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">看我</span>
           </button>
+          {SEATS[room.theme].some((s) => s.chair === 'sofa') && (
+            <button
+              id="btn-toggle-sofa"
+              aria-label="坐沙发或回书桌"
+              title="一键坐进壁炉旁柔软沙发（也可以直接点击 3D 沙发坐垫）"
+              onClick={() => {
+                const seats = SEATS[room.theme];
+                const selfId = useUserStore.getState().userId;
+                const taken = new Set(occupants.filter((o) => o.userId !== selfId).map((o) => o.seatIndex));
+                const onSofa = room.mySeat !== null && seats[room.mySeat]?.chair === 'sofa';
+                if (onSofa) {
+                  const deskIdx = seats.findIndex((s, i) => s.chair !== 'sofa' && !taken.has(i));
+                  if (deskIdx >= 0) {
+                    room.sitAt(deskIdx);
+                    playChime('pop');
+                    room.toast('回到大长桌继续专注啦 🪑', '🪑');
+                  }
+                } else {
+                  const sofaIdx = seats.findIndex((s, i) => s.chair === 'sofa' && !taken.has(i));
+                  if (sofaIdx >= 0) {
+                    room.sitAt(sofaIdx);
+                    playChime('pop');
+                    room.toast('坐进柔软沙发啦，窝在壁炉旁悠闲专注 🛋️', '🛋️');
+                  } else {
+                    room.toast('沙发位暂时满员啦，稍等片刻～', '🛋️');
+                  }
+                }
+              }}
+              className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition md:px-2.5 ${
+                room.mySeat !== null && SEATS[room.theme][room.mySeat]?.chair === 'sofa'
+                  ? 'bg-emerald-300 text-night-900'
+                  : 'text-cream-100/80 hover:bg-white/10'
+              }`}
+            >
+              <Armchair className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">
+                {room.mySeat !== null && SEATS[room.theme][room.mySeat]?.chair === 'sofa' ? '在沙发' : '坐沙发'}
+              </span>
+            </button>
+          )}
         </div>
+      </div>
 
+      {/* 右段：咖啡豆衣橱 + 账号 + 工具条 */}
+      <div className="pointer-events-auto flex items-center gap-1.5">
         <button
           id="btn-open-wardrobe"
           onClick={() => room.setWardrobeOpen(!room.wardrobeOpen)}
@@ -239,15 +331,34 @@ export function TopBar() {
           <span className="hidden md:inline">衣橱</span>
         </button>
 
-        <button
-          id="btn-open-auth"
-          onClick={() => room.setAuthOpen(true)}
-          className="glass-panel flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-cream-100 transition hover:bg-white/15"
-          title={accountEmail ? `已登录：${accountEmail}` : '注册或登录账号，永久保存专注档案'}
-        >
-          <span className={`h-2 w-2 rounded-full ${accountEmail ? 'bg-emerald-400' : 'bg-amber-300'}`} />
-          <span className="max-w-[72px] truncate">{accountEmail ? nickname : '登录/注册'}</span>
-        </button>
+        <div className="glass-panel flex items-center rounded-full text-xs font-semibold text-cream-100">
+          <button
+            id="btn-open-auth"
+            onClick={() => room.setAuthOpen(true)}
+            className="flex items-center gap-1.5 rounded-l-full px-2.5 py-1.5 transition hover:bg-white/15"
+            title={accountEmail ? `账号中心（${accountEmail}）· 点击查看档案或切换账号` : '注册或登录账号，永久保存专注档案'}
+          >
+            <span className={`h-2 w-2 rounded-full ${accountEmail ? 'bg-emerald-400' : 'bg-amber-300'}`} />
+            <span className="max-w-[68px] truncate">{accountEmail ? nickname : '登录/注册'}</span>
+          </button>
+          {accountEmail && (
+            <button
+              id="btn-topbar-logout"
+              onClick={async () => {
+                await signOutAccount();
+                room.sitAt(null);
+                useUserStore.getState().logoutToGuest();
+                room.setAuthOpen(true);
+                room.toast('已安全退出登录，可切换账号或重新登录 👋', '👋');
+              }}
+              title="退出登录"
+              aria-label="退出登录"
+              className="rounded-r-full border-l border-white/15 px-2 py-1.5 text-rose-200/85 transition hover:bg-rose-500/25 hover:text-rose-100"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
 
         {/* 桌面端工具图标组（移动端收至底部 MobileNavBar） */}
         <div className="glass-panel hidden items-center gap-0.5 rounded-full p-1 text-cream-100 md:flex">
@@ -298,10 +409,24 @@ export function TopBar() {
               <VolumeX className="h-4 w-4" />
             )}
           </IconBtn>
+          <IconBtn
+            active={room.stickyBoardOpen}
+            onClick={() => room.setStickyBoardOpen(!room.stickyBoardOpen)}
+            title="3D 墙面软木心愿便利贴墙（也可直接点击墙上软木板）"
+          >
+            <StickyNote className="h-4 w-4 text-amber-200" />
+          </IconBtn>
+          <IconBtn
+            active={room.polaroidOpen}
+            onClick={() => room.setPolaroidOpen(true)}
+            title="好友同屏合拍拍立得（一键导出高清小红书纪念照）"
+          >
+            <Aperture className="h-4 w-4 text-rose-200" />
+          </IconBtn>
           <IconBtn active={room.panel === 'quests'} onClick={() => room.setPanel('quests')} title="每日签到与成就领豆" dot={canCheckIn}>
             <Trophy className="h-4 w-4" />
           </IconBtn>
-          <IconBtn active={room.panel === 'stats'} onClick={() => room.setPanel('stats')} title="专注数据统计">
+          <IconBtn active={room.panel === 'stats'} onClick={() => room.setPanel('stats')} title="年度专注热力图、手账与统计">
             <BarChart3 className="h-4 w-4" />
           </IconBtn>
           <IconBtn active={room.panel === 'bookshelf'} onClick={() => room.setPanel('bookshelf')} title="个人虚拟书架">
@@ -309,6 +434,20 @@ export function TopBar() {
           </IconBtn>
           <IconBtn active={room.panel === 'settings'} onClick={() => room.setPanel('settings')} title="个性化设置与快捷键">
             <Settings className="h-4 w-4" />
+          </IconBtn>
+          <IconBtn
+            active={pwaReady}
+            onClick={async () => {
+              const res = await triggerPWAInstall();
+              if (res === 'accepted') {
+                room.toast('正在安装 FocusTown 3D 桌面独立应用 🖥️', '🎉');
+              } else if (res === 'manual') {
+                room.toast('点击浏览器地址栏右侧「安装应用」图标，即可把 FocusTown 固定到 Mac/Win 桌面程序坞 🖥️', '🖥️');
+              }
+            }}
+            title="安装为 Mac / Windows 桌面独立应用（PWA 无地址栏沉浸运行）"
+          >
+            <MonitorDown className="h-4 w-4 text-sky-200" />
           </IconBtn>
           <IconBtn onClick={() => room.setPureMode(true)} title="一键收起 UI 进入纯净挂机模式 (快捷键 P)">
             <EyeOff className="h-4 w-4" />

@@ -368,17 +368,36 @@ export function LoungeSofaArea({
             <primitive object={mat(sofaColor, { rough: 0.88 })} attach="material" />
           </mesh>
         ))}
-        {/* 高靠背与两侧圆润扶手 */}
+        {/* 高靠背、顶部圆润卷边与两侧弧形扶手 */}
         <mesh position={[0, 0.78, -0.34]} castShadow receiveShadow>
           <boxGeometry args={[2.22, 0.68, 0.26]} />
           <primitive object={mat(sofaColor, { rough: 0.88 })} attach="material" />
         </mesh>
+        <mesh position={[0, 1.12, -0.34]} rotation={[0, 0, Math.PI / 2]} castShadow>
+          <cylinderGeometry args={[0.13, 0.13, 2.22, 14]} />
+          <primitive object={mat(sofaColor, { rough: 0.88 })} attach="material" />
+        </mesh>
         {[-1.12, 1.12].map((x) => (
-          <mesh key={x} position={[x, 0.56, 0]} castShadow>
-            <boxGeometry args={[0.22, 0.56, 0.94]} />
-            <primitive object={mat(sofaColor, { rough: 0.88 })} attach="material" />
-          </mesh>
+          <group key={x} position={[x, 0.56, 0]}>
+            <mesh castShadow>
+              <boxGeometry args={[0.22, 0.56, 0.94]} />
+              <primitive object={mat(sofaColor, { rough: 0.88 })} attach="material" />
+            </mesh>
+            <mesh position={[0, 0.28, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.11, 0.11, 0.94, 12]} />
+              <primitive object={mat(sofaColor, { rough: 0.88 })} attach="material" />
+            </mesh>
+          </group>
         ))}
+        {/* 搭在扶手上的手工针织保暖盖毯 */}
+        <mesh position={[1.13, 0.68, 0.14]} rotation={[0, 0, -0.06]} castShadow>
+          <boxGeometry args={[0.27, 0.36, 0.48]} />
+          <primitive object={mat(pillowB, { rough: 0.95 })} attach="material" />
+        </mesh>
+        <mesh position={[1.26, 0.45, 0.14]}>
+          <boxGeometry args={[0.04, 0.38, 0.46]} />
+          <primitive object={mat(pillowB, { rough: 0.95 })} attach="material" />
+        </mesh>
         {/* 两只蓬松撞色抱枕 */}
         <mesh position={[-0.78, 0.64, -0.08]} rotation={[-0.22, 0.28, 0.12]} castShadow>
           <boxGeometry args={[0.38, 0.36, 0.14]} />
@@ -390,27 +409,35 @@ export function LoungeSofaArea({
         </mesh>
       </group>
 
-      {/* 前方云纹大理石圆茶几 + 精装画册 + 暖光香薰蜡烛 */}
+      {/* 前方云纹大理石黄铜镶边圆茶几 + 精装画册 + 暖光香薰蜡烛 */}
       <group position={[0, 0, 1.18]}>
         <mesh position={[0, 0.44, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[0.62, 0.62, 0.06, 22]} />
+          <cylinderGeometry args={[0.62, 0.62, 0.06, 26]} />
           <primitive object={tableTop} attach="material" />
         </mesh>
+        <mesh position={[0, 0.44, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.625, 0.016, 10, 32]} />
+          <primitive object={mat('#d1aa5e', { metal: 0.85, rough: 0.22 })} attach="material" />
+        </mesh>
         <mesh position={[0, 0.22, 0]}>
-          <cylinderGeometry args={[0.07, 0.22, 0.44, 12]} />
-          <primitive object={mat('#c49f59', { metal: 0.8, rough: 0.24 })} attach="material" />
+          <cylinderGeometry args={[0.07, 0.22, 0.44, 14]} />
+          <primitive object={mat('#c49f59', { metal: 0.82, rough: 0.24 })} attach="material" />
         </mesh>
         {/* 画册与香薰杯 */}
         <mesh position={[-0.16, 0.49, 0.05]} rotation={[0, 0.3, 0]}>
           <boxGeometry args={[0.34, 0.045, 0.25]} />
           <primitive object={mat('#273b54')} attach="material" />
         </mesh>
+        <mesh position={[-0.14, 0.53, 0.04]} rotation={[0, 0.12, 0]}>
+          <boxGeometry args={[0.28, 0.035, 0.2]} />
+          <primitive object={mat('#8c3d35')} attach="material" />
+        </mesh>
         <mesh position={[0.2, 0.53, -0.06]}>
-          <cylinderGeometry args={[0.055, 0.055, 0.11, 10]} />
+          <cylinderGeometry args={[0.055, 0.055, 0.11, 12]} />
           <primitive object={mat('#f4ebe0')} attach="material" />
         </mesh>
         <mesh position={[0.2, 0.61, -0.06]}>
-          <sphereGeometry args={[0.024, 6, 6]} />
+          <sphereGeometry args={[0.024, 8, 8]} />
           <primitive object={mat('#ffe599', { emissive: '#ffae38', emissiveIntensity: 3.0, toneMapped: false })} attach="material" />
         </mesh>
       </group>
@@ -430,7 +457,7 @@ export function LoungeSofaArea({
           <primitive object={mat('#d1ab5e', { metal: 0.86, rough: 0.2 })} attach="material" />
         </mesh>
         <mesh position={[-0.48, 1.88, 0.18]}>
-          <cylinderGeometry args={[0.16, 0.26, 0.24, 16]} />
+          <cylinderGeometry args={[0.16, 0.26, 0.24, 18]} />
           <primitive object={mat('#ffe9be', { emissive: '#ffbe66', emissiveIntensity: 2.3, toneMapped: false })} attach="material" />
         </mesh>
       </group>
@@ -453,7 +480,6 @@ export function TallBookcase({
   const bookColors = ['#b54a3c', '#3c668c', '#c99748', '#466b52', '#7a4d66', '#d8c3a5', '#2f455c'];
   return (
     <group position={position} rotation={rotation}>
-      {/* 背板与顶底侧框 */}
       <mesh position={[0, 1.65, -0.22]} castShadow receiveShadow>
         <boxGeometry args={[2.1, 3.3, 0.08]} />
         <primitive object={mat(woodColor)} attach="material" />
@@ -464,7 +490,11 @@ export function TallBookcase({
           <primitive object={mat(woodColor)} attach="material" />
         </mesh>
       ))}
-      {/* 5 层隔板 + 彩色精装书排 */}
+      {/* 顶部雕花装饰檐线 */}
+      <mesh position={[0, 3.34, 0.02]}>
+        <boxGeometry args={[2.24, 0.08, 0.56]} />
+        <primitive object={mat(woodColor, { rough: 0.55 })} attach="material" />
+      </mesh>
       {[0.12, 0.86, 1.56, 2.26, 2.96, 3.28].map((y, row) => (
         <group key={row}>
           <mesh position={[0, y, 0]} castShadow receiveShadow>
@@ -484,7 +514,6 @@ export function TallBookcase({
                   </mesh>
                 );
               })}
-              {/* 隐藏层板暖光灯带 */}
               <mesh position={[0, 0.62, -0.14]}>
                 <boxGeometry args={[1.82, 0.018, 0.02]} />
                 <primitive object={mat('#ffe7b0', { emissive: '#ffbe5e', emissiveIntensity: 1.9, toneMapped: false })} attach="material" />
@@ -500,7 +529,7 @@ export function TallBookcase({
           <primitive object={mat('#c9a45c', { metal: 0.85, rough: 0.22 })} attach="material" />
         </mesh>
         <mesh position={[0, 0.28, 0]}>
-          <sphereGeometry args={[0.15, 12, 10]} />
+          <sphereGeometry args={[0.15, 14, 12]} />
           <primitive object={mat('#4b738a', { rough: 0.45 })} attach="material" />
         </mesh>
       </group>
@@ -524,8 +553,12 @@ export function IndoorPlant({
   return (
     <group position={position} scale={scale}>
       <mesh position={[0, 0.28, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.28, 0.22, 0.56, 14]} />
-        <primitive object={mat(potColor, { rough: 0.55 })} attach="material" />
+        <cylinderGeometry args={[0.28, 0.22, 0.56, 16]} />
+        <primitive object={mat(potColor, { rough: 0.5 })} attach="material" />
+      </mesh>
+      <mesh position={[0, 0.55, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.28, 0.026, 8, 20]} />
+        <primitive object={mat(potColor, { rough: 0.45 })} attach="material" />
       </mesh>
       <mesh position={[0, 0.56, 0]}>
         <cylinderGeometry args={[0.25, 0.25, 0.04, 12]} />
@@ -551,36 +584,325 @@ export function IndoorPlant({
 }
 
 /**
- * 挑高空间黄铜牛奶玻璃枝形吊灯（悬挂于 y = 4.35，点亮大房间层次而不遮挡角色与窗景）
+ * 挑高空间黄铜牛奶玻璃枝形吊灯（带柔和微摆与黄铜吊盘）
  */
 export function WarmChandelier({
   position = [0, 4.35, -0.5],
 }: {
   position?: [number, number, number];
 }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    if (ref.current) {
+      ref.current.rotation.z = Math.sin(clock.elapsedTime * 0.55) * 0.01;
+    }
+  });
   return (
-    <group position={position}>
-      {/* 吊杆与黄铜横梁 */}
+    <group ref={ref} position={position}>
+      <mesh position={[0, 0.84, 0]}>
+        <cylinderGeometry args={[0.14, 0.12, 0.05, 14]} />
+        <primitive object={mat('#c9a45c', { metal: 0.86, rough: 0.2 })} attach="material" />
+      </mesh>
       <mesh position={[0, 0.42, 0]}>
         <cylinderGeometry args={[0.025, 0.025, 0.85, 8]} />
-        <primitive object={mat('#c9a45c', { metal: 0.85, rough: 0.2 })} attach="material" />
+        <primitive object={mat('#c9a45c', { metal: 0.86, rough: 0.2 })} attach="material" />
       </mesh>
       <mesh rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.028, 0.028, 3.6, 10]} />
-        <primitive object={mat('#c9a45c', { metal: 0.85, rough: 0.2 })} attach="material" />
+        <primitive object={mat('#c9a45c', { metal: 0.86, rough: 0.2 })} attach="material" />
       </mesh>
       {[-1.6, -0.8, 0, 0.8, 1.6].map((x, i) => (
         <group key={i} position={[x, -0.16, i % 2 === 0 ? 0.18 : -0.18]}>
           <mesh position={[0, 0.12, 0]}>
             <cylinderGeometry args={[0.015, 0.015, 0.2, 6]} />
-            <primitive object={mat('#c9a45c', { metal: 0.85, rough: 0.2 })} attach="material" />
+            <primitive object={mat('#c9a45c', { metal: 0.86, rough: 0.2 })} attach="material" />
           </mesh>
           <mesh>
-            <sphereGeometry args={[0.13, 12, 10]} />
-            <primitive object={mat('#fff2d1', { emissive: '#ffca75', emissiveIntensity: 2.4, toneMapped: false })} attach="material" />
+            <sphereGeometry args={[0.135, 16, 12]} />
+            <primitive object={mat('#fff2d1', { emissive: '#ffca75', emissiveIntensity: 2.35, toneMapped: false })} attach="material" />
           </mesh>
         </group>
       ))}
+    </group>
+  );
+}
+
+/**
+ * 精品酒店级百褶垂坠落地窗帘（黄铜罗马杆 + 双侧多褶丝绒窗帘 + 金色束腰环，优雅框住落地窗外实景）
+ */
+export function WindowCurtains({
+  width = 16.4,
+  z = -5.22,
+  color = '#3b6157',
+}: {
+  width?: number;
+  z?: number;
+  color?: string;
+}) {
+  const half = width / 2;
+  return (
+    <group position={[0, 0, z]}>
+      {/* 黄铜罗马窗帘杆与两端装饰圆球 */}
+      <mesh position={[0, 4.52, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.032, 0.032, width + 0.3, 10]} />
+        <primitive object={mat('#d4af64', { metal: 0.85, rough: 0.22 })} attach="material" />
+      </mesh>
+      {[-half - 0.16, half + 0.16].map((x) => (
+        <mesh key={x} position={[x, 4.52, 0]}>
+          <sphereGeometry args={[0.075, 12, 10]} />
+          <primitive object={mat('#d4af64', { metal: 0.85, rough: 0.2 })} attach="material" />
+        </mesh>
+      ))}
+      {/* 左右两侧 4 褶垂坠窗帘布 + 黄铜束带 */}
+      {[-1, 1].map((side) => {
+        const edgeX = side * (half - 0.22);
+        return (
+          <group key={side}>
+            {[0, 1, 2, 3].map((p) => (
+              <mesh
+                key={p}
+                position={[edgeX - side * p * 0.22, 2.36, (p % 2) * 0.05]}
+                castShadow
+                receiveShadow
+              >
+                <cylinderGeometry args={[0.12, 0.16, 4.28, 12]} />
+                <primitive object={mat(color, { rough: 0.9 })} attach="material" />
+              </mesh>
+            ))}
+            <mesh position={[edgeX - side * 0.32, 1.72, 0.04]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.34, 0.025, 8, 18]} />
+              <primitive object={mat('#d4af64', { metal: 0.85, rough: 0.24 })} attach="material" />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+/**
+ * 实时走时复古黄铜挂钟（同步用户电脑当前真实小时/分钟/秒针）
+ */
+export function LiveWallClock({
+  position = [-8.22, 3.65, 0.3],
+  rotation = [0, Math.PI / 2, 0],
+}: {
+  position?: [number, number, number];
+  rotation?: [number, number, number];
+}) {
+  const hourRef = useRef<THREE.Group>(null);
+  const minRef = useRef<THREE.Group>(null);
+  const secRef = useRef<THREE.Group>(null);
+
+  useFrame(() => {
+    const now = new Date();
+    const s = now.getSeconds() + now.getMilliseconds() / 1000;
+    const m = now.getMinutes() + s / 60;
+    const h = (now.getHours() % 12) + m / 60;
+    if (hourRef.current) hourRef.current.rotation.z = -(h / 12) * Math.PI * 2;
+    if (minRef.current) minRef.current.rotation.z = -(m / 60) * Math.PI * 2;
+    if (secRef.current) secRef.current.rotation.z = -(s / 60) * Math.PI * 2;
+  });
+
+  return (
+    <group position={position} rotation={rotation}>
+      <mesh>
+        <torusGeometry args={[0.38, 0.042, 12, 32]} />
+        <primitive object={mat('#d4af64', { metal: 0.86, rough: 0.22 })} attach="material" />
+      </mesh>
+      <mesh position={[0, 0, -0.01]}>
+        <circleGeometry args={[0.37, 32]} />
+        <primitive object={mat('#faf3e6', { rough: 0.55 })} attach="material" />
+      </mesh>
+      {Array.from({ length: 12 }, (_, i) => {
+        const a = (i / 12) * Math.PI * 2;
+        const major = i % 3 === 0;
+        return (
+          <mesh key={i} position={[Math.sin(a) * 0.29, Math.cos(a) * 0.29, 0.004]} rotation={[0, 0, -a]}>
+            <boxGeometry args={[major ? 0.024 : 0.012, major ? 0.07 : 0.036, 0.008]} />
+            <primitive object={mat('#2b211a')} attach="material" />
+          </mesh>
+        );
+      })}
+      <group ref={hourRef} position={[0, 0, 0.014]}>
+        <mesh position={[0, 0.075, 0]}>
+          <boxGeometry args={[0.024, 0.16, 0.01]} />
+          <primitive object={mat('#261d17')} attach="material" />
+        </mesh>
+      </group>
+      <group ref={minRef} position={[0, 0, 0.02]}>
+        <mesh position={[0, 0.11, 0]}>
+          <boxGeometry args={[0.016, 0.23, 0.01]} />
+          <primitive object={mat('#261d17')} attach="material" />
+        </mesh>
+      </group>
+      <group ref={secRef} position={[0, 0, 0.025]}>
+        <mesh position={[0, 0.115, 0]}>
+          <boxGeometry args={[0.007, 0.25, 0.006]} />
+          <primitive object={mat('#c44536')} attach="material" />
+        </mesh>
+      </group>
+      <mesh position={[0, 0, 0.03]}>
+        <sphereGeometry args={[0.024, 10, 8]} />
+        <primitive object={mat('#d4af64', { metal: 0.86, rough: 0.2 })} attach="material" />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * 电影级室内暖光漂浮光尘（单次 Draw Call Points，在所有 13 个场景中营造通透温暖的空气景深感）
+ */
+export function AmbientDustMotes({ count = 72 }: { count?: number }) {
+  const ref = useRef<THREE.Points>(null);
+
+  const { positions, seeds } = useMemo(() => {
+    const pos = new Float32Array(count * 3);
+    const s = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      // 确定性伪随机，避免 SSR/CSR 差异
+      const r1 = Math.sin(i * 12.9898 + 1.23) * 43758.5453;
+      const r2 = Math.sin(i * 78.233 + 4.56) * 43758.5453;
+      const r3 = Math.sin(i * 39.425 + 7.89) * 43758.5453;
+      const fx = r1 - Math.floor(r1);
+      const fy = r2 - Math.floor(r2);
+      const fz = r3 - Math.floor(r3);
+      const x = (fx - 0.5) * 14.5;
+      const y = 0.65 + fy * 3.6;
+      const z = -4.2 + fz * 9.5;
+      pos[i * 3] = x;
+      pos[i * 3 + 1] = y;
+      pos[i * 3 + 2] = z;
+      s[i * 3] = x;
+      s[i * 3 + 1] = y;
+      s[i * 3 + 2] = fx * Math.PI * 2;
+    }
+    return { positions: pos, seeds: s };
+  }, [count]);
+
+  useFrame(({ clock }) => {
+    if (!ref.current) return;
+    const t = clock.elapsedTime;
+    const attr = ref.current.geometry.attributes.position as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    for (let i = 0; i < count; i++) {
+      const bx = seeds[i * 3];
+      const by = seeds[i * 3 + 1];
+      const ph = seeds[i * 3 + 2];
+      arr[i * 3] = bx + Math.sin(t * 0.28 + ph) * 0.35;
+      arr[i * 3 + 1] = by + Math.cos(t * 0.22 + ph * 1.3) * 0.22;
+    }
+    attr.needsUpdate = true;
+  });
+
+  return (
+    <points ref={ref}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" count={count} array={positions} itemSize={3} />
+      </bufferGeometry>
+      <pointsMaterial
+        color="#ffe6b0"
+        size={0.055}
+        transparent
+        opacity={0.45}
+        blending={THREE.AdditiveBlending}
+        depthWrite={false}
+        sizeAttenuation
+      />
+    </points>
+  );
+}
+
+/**
+ * 3D 可交互墙壁软木便利贴留言板（自动同步 useUserStore.stickyNotes，点击打开便利贴墙）
+ */
+export function StickyNoteBoard3D({
+  position = [-8.22, 2.35, 3.55],
+  rotation = [0, Math.PI / 2, 0],
+  notes,
+}: {
+  position?: [number, number, number];
+  rotation?: [number, number, number];
+  notes: { id: string; color: string }[];
+}) {
+  const [hovered, setHovered] = useState(false);
+
+  useEffect(() => {
+    if (hovered) document.body.style.cursor = 'pointer';
+    return () => {
+      document.body.style.cursor = '';
+    };
+  }, [hovered]);
+
+  const visible = notes.slice(0, 9);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={0.78}
+      onClick={(e) => {
+        e.stopPropagation();
+        useRoomStore.getState().setStickyBoardOpen(true);
+      }}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        setHovered(true);
+      }}
+      onPointerOut={() => setHovered(false)}
+    >
+      {/* 实木外框 */}
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[1.64, 1.14, 0.06]} />
+        <primitive object={mat('#5e3d28', { rough: 0.65 })} attach="material" />
+      </mesh>
+      {/* 暖色软木板芯 */}
+      <mesh position={[0, 0, 0.025]}>
+        <boxGeometry args={[1.48, 0.98, 0.03]} />
+        <primitive object={mat(hovered ? '#c99b66' : '#b88954', { rough: 0.92 })} attach="material" />
+      </mesh>
+      {/* 顶栏小黄铜标牌 */}
+      <mesh position={[0, 0.54, 0.035]}>
+        <boxGeometry args={[0.42, 0.06, 0.02]} />
+        <primitive object={mat('#d6b162', { metal: 0.8, rough: 0.25 })} attach="material" />
+      </mesh>
+      {/* 3×3 彩色手写便签与红/金小图钉 */}
+      {visible.map((n, idx) => {
+        const col = idx % 3;
+        const row = Math.floor(idx / 3);
+        const x = (col - 1) * 0.44 + ((idx % 2) * 0.03 - 0.015);
+        const y = (1 - row) * 0.29 - 0.02;
+        const rot = ((idx % 5) - 2) * 0.06;
+        return (
+          <group key={n.id} position={[x, y, 0.048]} rotation={[0, 0, rot]}>
+            <mesh>
+              <boxGeometry args={[0.31, 0.23, 0.01]} />
+              <primitive
+                object={mat(n.color, {
+                  rough: 0.78,
+                  emissive: n.color,
+                  emissiveIntensity: hovered ? 0.24 : 0.12,
+                })}
+                attach="material"
+              />
+            </mesh>
+            {/* 手写线条纹理模拟 */}
+            <mesh position={[0, 0.02, 0.008]}>
+              <boxGeometry args={[0.2, 0.016, 0.004]} />
+              <primitive object={mat('#524238')} attach="material" />
+            </mesh>
+            <mesh position={[-0.03, -0.03, 0.008]}>
+              <boxGeometry args={[0.14, 0.014, 0.004]} />
+              <primitive object={mat('#6e5a4d')} attach="material" />
+            </mesh>
+            {/* 小红图钉 */}
+            <mesh position={[0, 0.088, 0.016]}>
+              <sphereGeometry args={[0.022, 8, 6]} />
+              <primitive object={mat(idx % 2 === 0 ? '#e04f5f' : '#e6b84c', { rough: 0.3, metal: 0.4 })} attach="material" />
+            </mesh>
+          </group>
+        );
+      })}
     </group>
   );
 }

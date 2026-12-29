@@ -15,25 +15,28 @@
   }
 }
 
+/* 商业级桌面黑曜暖光磨砂玻璃面板 */
 .glass-panel {
-  background: rgba(18, 24, 44, 0.72);
-  backdrop-filter: blur(18px) saturate(1.25);
-  -webkit-backdrop-filter: blur(18px) saturate(1.25);
-  border: 1px solid rgba(255, 244, 224, 0.14);
-  box-shadow: 0 12px 40px -12px rgba(6, 9, 24, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  background: linear-gradient(155deg, rgba(22, 27, 46, 0.8), rgba(13, 17, 30, 0.84));
+  backdrop-filter: blur(22px) saturate(1.35);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  border: 1px solid rgba(255, 242, 218, 0.16);
+  box-shadow:
+    0 18px 46px -14px rgba(5, 8, 20, 0.72),
+    inset 0 1px 0 rgba(255, 248, 232, 0.14);
 }
 
 .nametag {
-  background: rgba(16, 21, 38, 0.78);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 242, 214, 0.18);
-  border-radius: 12px;
-  padding: 4px 10px;
+  background: linear-gradient(160deg, rgba(20, 25, 42, 0.84), rgba(12, 16, 30, 0.88));
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 242, 214, 0.22);
+  border-radius: 13px;
+  padding: 5px 11px;
   color: #fffaf2;
   font-size: 12px;
   line-height: 1.25;
   text-align: center;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .tag-dot {
@@ -48,8 +51,9 @@
   appearance: none;
   height: 5px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 245, 228, 0.18);
   outline: none;
+  cursor: pointer;
 }
 
 .mixer-slider::-webkit-slider-thumb {
@@ -58,7 +62,25 @@
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: #ffb35c;
+  background: linear-gradient(135deg, #ffd17a, #f59e0b);
   cursor: pointer;
-  box-shadow: 0 0 0 2px rgba(255, 179, 92, 0.3);
+  box-shadow: 0 0 0 2.5px rgba(255, 196, 98, 0.28), 0 2px 6px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s ease;
+}
+
+.mixer-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: vinyl-spin 7.5s linear infinite;
 }

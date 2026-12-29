@@ -3,13 +3,14 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mat } from '../materials';
+import { VistaPanorama } from '../VistaPanorama';
+import { LiveWallClock } from '../RoomDecor';
 import { seededRandom } from '@/lib/utils';
 
 /**
  * 场景 5：樱花天台（sakura_rooftop）
- * - 暮色粉紫天空 + 日式木质露台 + 铁艺护栏
- * - 低多边形盛开樱花树 + InstancedMesh 飘落樱花花瓣
- * - 头顶暖黄串灯 + 远方城市剪影与闪烁万家灯火
+ * - 暮色粉紫天空 + 日式木质露台 + 铁艺护栏 + 实时挂钟
+ * - 盛开樱花树 + InstancedMesh 飘落樱花花瓣 + 远方电影级富士山樱花实景环幕
  */
 export function SakuraRooftopRoom() {
   const petalsRef = useRef<THREE.InstancedMesh>(null);
@@ -25,16 +26,6 @@ export function SakuraRooftopRoom() {
       driftX: 0.4 + rnd() * 0.5,
       phase: rnd() * Math.PI * 2,
       s: 0.045 + rnd() * 0.04,
-    }));
-  }, []);
-
-  const buildings = useMemo(() => {
-    const rnd = seededRandom(4102);
-    return Array.from({ length: 12 }, (_, i) => ({
-      x: -11 + i * 2.0,
-      z: -10.5 - rnd() * 3.5,
-      w: 1.2 + rnd() * 0.8,
-      h: 2.5 + rnd() * 4.5,
     }));
   }, []);
 
@@ -165,44 +156,10 @@ export function SakuraRooftopRoom() {
       <SakuraTree position={[-4.8, 0, -3.8]} scale={1.15} />
       <SakuraTree position={[4.9, 0, -3.6]} scale={1.0} />
 
-      {/* 远方富士山雪峰剪影 + 红白观景塔 + 城市天际线 */}
-      <group position={[-1.5, -1.0, -24]}>
-        <mesh position={[0, 3.2, 0]}>
-          <cylinderGeometry args={[3.95, 9.5, 6.4, 8]} />
-          <primitive object={mat('#2d294a', { flat: true })} attach="material" />
-        </mesh>
-        <mesh position={[0, 8.75, 0]}>
-          <coneGeometry args={[4.02, 4.7, 8]} />
-          <primitive object={mat('#f3e8ff', { flat: true, emissive: '#ffd6eb', emissiveIntensity: 0.2 })} attach="material" />
-        </mesh>
-      </group>
-      {/* 红白观景铁塔 */}
-      <group position={[6.5, 1.5, -17.5]}>
-        <mesh position={[0, 2.2, 0]}>
-          <coneGeometry args={[0.9, 6.8, 4]} />
-          <primitive object={mat('#e85d5d', { emissive: '#ff6b6b', emissiveIntensity: 0.45 })} attach="material" />
-        </mesh>
-        <mesh position={[0, 5.7, 0]}>
-          <sphereGeometry args={[0.16, 8, 8]} />
-          <meshBasicMaterial color="#ffe4a1" toneMapped={false} />
-        </mesh>
-      </group>
-      {buildings.map((b, i) => (
-        <group key={i} position={[b.x, b.h / 2 - 2.2, b.z]}>
-          <mesh>
-            <boxGeometry args={[b.w, b.h, 1.2]} />
-            <primitive object={mat('#1c172e')} attach="material" />
-          </mesh>
-          <mesh position={[0, b.h * 0.2, 0.62]}>
-            <planeGeometry args={[b.w * 0.55, 0.16]} />
-            <meshBasicMaterial color="#ffe4a1" toneMapped={false} />
-          </mesh>
-          <mesh position={[0, -b.h * 0.08, 0.62]}>
-            <planeGeometry args={[b.w * 0.4, 0.12]} />
-            <meshBasicMaterial color="#ffb7ce" toneMapped={false} />
-          </mesh>
-        </group>
-      ))}
+      <LiveWallClock position={[-5.92, 3.25, 1.2]} />
+
+      {/* 远方电影级富士山暮色樱花实景环幕 + 飘落 3D 樱花花瓣 */}
+      <VistaPanorama src="/vistas/sakura_rooftop.jpg" radius={18} height={16.5} y={2.6} z={-5.2} />
 
       {/* 飘落樱花花瓣（InstancedMesh） */}
       <instancedMesh ref={petalsRef} args={[undefined, undefined, petals.length]}>

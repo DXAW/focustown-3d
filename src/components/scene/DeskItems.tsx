@@ -11,19 +11,21 @@ import { getAudioEngine, MUSIC_TRACKS, playChime } from '@/lib/audioEngine';
 
 const PET_PROPS: DeskProp[] = ['orange_cat', 'cat_figurine', 'shiba', 'bunny'];
 
-/** 桌面道具：笔记本 / 书本 + 专属摆件/可交互桌宠。坐标为角色本地坐标，桌面高度 0.76 */
+/** 桌面/沙发道具：笔记本 / 书本 + 专属摆件/可交互桌宠。桌坐置于桌面 y=0.79；沙发坐则置于膝上与身侧座垫 */
 export function DeskItems({
   prop,
   state,
   reading,
   screenColor = '#bfe3ff',
   isSelf = false,
+  isSofa = false,
 }: {
   prop: DeskProp;
   state: UserFocusState;
   reading: boolean;
   screenColor?: string;
   isSelf?: boolean;
+  isSofa?: boolean;
 }) {
   const [hovered, setHovered] = useState(false);
   const pulseRef = useRef<THREE.Group>(null);
@@ -92,9 +94,11 @@ export function DeskItems({
 
   return (
     <group>
-      {reading ? <OpenBook /> : <Laptop on={state === 'focusing'} screenColor={screenColor} />}
+      <group position={isSofa ? [0, -0.2, -0.14] : [0, 0, 0]} scale={isSofa ? 0.88 : 1}>
+        {reading ? <OpenBook /> : <Laptop on={state === 'focusing'} screenColor={screenColor} />}
+      </group>
       <group
-        position={[0.35, 0.786, 0.47]}
+        position={isSofa ? [0.36, 0.52, 0.03] : [0.35, 0.786, 0.47]}
         onClick={onPropClick}
         onPointerOver={(e) => {
           if (isPet || isVinyl) {

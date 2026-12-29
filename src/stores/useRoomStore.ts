@@ -18,7 +18,7 @@ interface RoomState {
   roomId: string; // 'public' 或 6 位房间码
   theme: ThemeId;
   lightingMood: LightingMood;
-  connection: 'local' | 'supabase';
+  connection: 'local' | 'server' | 'supabase';
   remote: Record<string, RoomOccupant>;
   bots: RoomOccupant[];
   mySeat: number | null;
@@ -39,11 +39,15 @@ interface RoomState {
   breathingOpen: boolean;
   celebrationAt: number;
   authOpen: boolean;
+  miniPiPOpen: boolean;
+  streamPlayerOpen: boolean;
+  stickyBoardOpen: boolean;
+  polaroidOpen: boolean;
 
   setRoom: (roomId: string) => void;
   setTheme: (t: ThemeId) => void;
   setLightingMood: (m: LightingMood) => void;
-  setConnection: (c: 'local' | 'supabase') => void;
+  setConnection: (c: 'local' | 'server' | 'supabase') => void;
   setRemote: (r: Record<string, RoomOccupant>) => void;
   setBots: (b: RoomOccupant[] | ((prev: RoomOccupant[]) => RoomOccupant[])) => void;
   sitAt: (seat: number | null) => void;
@@ -63,6 +67,10 @@ interface RoomState {
   setBreathingOpen: (o: boolean) => void;
   triggerCelebration: () => void;
   setAuthOpen: (o: boolean) => void;
+  setMiniPiPOpen: (o: boolean) => void;
+  setStreamPlayerOpen: (o: boolean) => void;
+  setStickyBoardOpen: (o: boolean) => void;
+  setPolaroidOpen: (o: boolean) => void;
 }
 
 export const useRoomStore = create<RoomState>()((set, get) => ({
@@ -90,6 +98,10 @@ export const useRoomStore = create<RoomState>()((set, get) => ({
   breathingOpen: false,
   celebrationAt: 0,
   authOpen: false,
+  miniPiPOpen: false,
+  streamPlayerOpen: false,
+  stickyBoardOpen: false,
+  polaroidOpen: false,
 
   setRoom: (roomId) =>
     set({ roomId, remote: {}, teamId: roomId === 'public' ? null : roomId, mySeat: null, cameraMode: 'overview' }),
@@ -121,6 +133,10 @@ export const useRoomStore = create<RoomState>()((set, get) => ({
   setBreathingOpen: (breathingOpen) => set({ breathingOpen }),
   triggerCelebration: () => set({ celebrationAt: Date.now() }),
   setAuthOpen: (authOpen) => set({ authOpen }),
+  setMiniPiPOpen: (miniPiPOpen) => set({ miniPiPOpen }),
+  setStreamPlayerOpen: (streamPlayerOpen) => set({ streamPlayerOpen }),
+  setStickyBoardOpen: (stickyBoardOpen) => set({ stickyBoardOpen }),
+  setPolaroidOpen: (polaroidOpen) => set({ polaroidOpen }),
 }));
 
 /** 换装视角下拖动旋转角色（高频，不走 React 渲染） */

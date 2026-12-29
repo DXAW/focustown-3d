@@ -8,6 +8,7 @@ import { mat, getHeartGeometry, getStarGeometry } from './materials';
 import { DeskItems } from './DeskItems';
 import { useRoomStore, wardrobeSpin } from '@/stores/useRoomStore';
 import { useUserStore } from '@/stores/useUserStore';
+import { useAudioStore } from '@/stores/useAudioStore';
 import { formatClock } from '@/lib/utils';
 
 const PANTS = '#4b5170';
@@ -25,14 +26,15 @@ function onSphere(r: number, x: number, y: number) {
 export interface Avatar3DProps {
   occupant: RoomOccupant;
   isSelf: boolean;
+  isSofa?: boolean;
   /** 预留：传入 .glb/.gltf 模型地址则替换程序化角色 */
   modelUrl?: string;
 }
 
 /**
- * 模块化低多边形 Q 版角色。本地坐标：坐在原点椅子上，面朝 +Z。
+ * 模块化低多边形 Q 版角色。本地坐标：坐在原点椅子或沙发上，面朝 +Z。
  */
-export function Avatar3D({ occupant, isSelf, modelUrl }: Avatar3DProps) {
+export function Avatar3D({ occupant, isSelf, isSofa = false, modelUrl }: Avatar3DProps) {
   const { avatar, focusState: state } = occupant;
   const root = useRef<THREE.Group>(null);
   const upper = useRef<THREE.Group>(null);
@@ -65,12 +67,12 @@ export function Avatar3D({ occupant, isSelf, modelUrl }: Avatar3DProps) {
     const now = performance.now();
     if (!root.current || !upper.current || !armL.current || !armR.current || !head.current) return;
 
-    // 落座弹性动画
+    // 落座弹性动画（沙发座垫略高 +0.02）
     const since = (now - mountAt.current) / 1000;
-    let y = 0;
+    let y = isSofa ? 0.02 : 0;
     if (since < 0.9) {
       const p = since / 0.9;
-      y = 1.3 * Math.pow(1 - p, 2) * Math.abs(Math.cos(p * Math.PI * 2.5));
+      y += 1.3 * Math.pow(1 - p, 2) * Math.abs(Math.cos(p * Math.PI * 2.5));
     }
     // 互动弹跳
     const rt = reaction ? (Date.now() - reaction.at) / 1000 : 99;
@@ -82,9 +84,9 @@ export function Avatar3D({ occupant, isSelf, modelUrl }: Avatar3DProps) {
     spin.current = THREE.MathUtils.damp(spin.current, targetSpin, 8, delta);
     root.current.rotation.y = spin.current;
 
-    // 状态驱动姿态（精确标定肩/臂角，确保打字与翻书时双手稳稳落在桌面 y=0.785 与键盘之上，绝不穿模）
+    // 状态驱动姿态（精确标定肩/臂角，确保打字与翻书时双手稳稳落在桌面 y=0.785 或膝上电脑之上，绝不穿模）
     const breathe = Math.sin(t * 1.8) * 0.012;
-    let lean = 0;
+    let lean = isSofa ? -0.12 : 0;
     let lArm = -0.15;
     let rArm = -0.15;
     let lSplay = -0.12;
@@ -92,29 +94,28 @@ export function Avatar3D({ occupant, isSelf, modelUrl }: Avatar3DProps) {
     let headTilt = Math.sin(t * 0.5) * 0.04;
     let headNod = 0;
     if (state === 'focusing') {
-      lean = 0.08;
+      lean = isSofa ? -0.05 : 0.08;
       if (reading) {
-        lArm = -1.44 - Math.abs(Math.sin(t * 0.6)) * 0.03;
-        rArm = -1.44;
+        lArm = (isSofa ? -1.06 : -1.44) - Math.abs(Math.sin(t * 0.6)) * 0.03;
+        rArm = isSofa ? -1.06 : -1.44;
         lSplay = 0.22;
         rSplay = -0.22;
-        // 每隔几秒抬手轻柔翻书
         const flip = (t % 6) / 6;
-        if (flip > 0.85) rArm = -1.55 - Math.sin(((flip - 0.85) / 0.15) * Math.PI) * 0.35;
-        headNod = 0.2;
+        if (flip > 0.85) rArm = (isSofa ? -1.2 : -1.55) - Math.sin(((flip - 0.85) / 0.15) * Math.PI) * 0.35;
+        headNod = isSofa ? 0.26 : 0.2;
       } else {
         // 键盘打字：双手严格悬于键盘上方并向上轻弹，绝不下沉穿入桌面
-        lArm = -1.48 - Math.abs(Math.sin(t * 11)) * 0.08;
-        rArm = -1.48 - Math.abs(Math.sin(t * 11 + 1.5)) * 0.08;
+        const basePitch = isSofa ? -1.1 : -1.48;
+        lArm = basePitch - Math.abs(Math.sin(t * 11)) * 0.08;
+        rArm = basePitch - Math.abs(Math.sin(t * 11 + 1.5)) * 0.08;
         lSplay = 0.24;
         rSplay = -0.24;
-        headNod = 0.12 + Math.sin(t * 0.9) * 0.03;
+        headNod = (isSofa ? 0.2 : 0.12) + Math.sin(t * 0.9) * 0.03;
       }
     } else if (state === 'break') {
       lean = -0.2;
       const cyc = t % 9;
       if (cyc < 2.2) {
-        // 伸懒腰
         const k = Math.sin((cyc / 2.2) * Math.PI);
         lArm = -0.4 - k * 2.5;
         rArm = -0.4 - k * 2.5;
@@ -123,17 +124,28 @@ export function Avatar3D({ occupant, isSelf, modelUrl }: Avatar3DProps) {
         headNod = -0.25 * k;
       } else {
         lArm = -0.2;
-        rArm = -1.55; // 抬手托腮/轻扶水杯，不触桌穿模
+        rArm = -1.55;
         rSplay = -0.32;
         headTilt = 0.12;
       }
     } else {
-      // idle：托腮发呆（左手垂放椅侧，右手抬至下巴）
+      // idle：沙发悠闲靠坐或托腮发呆
       lArm = -0.18;
-      rArm = -1.58;
-      rSplay = -0.42;
+      rArm = isSofa ? -0.35 : -1.58;
+      rSplay = isSofa ? 0.14 : -0.42;
       headTilt = 0.1 + Math.sin(t * 0.6) * 0.04;
     }
+    const audioSt = useAudioStore.getState();
+    const musicGroove = audioSt.enabled && audioSt.musicOn;
+    const grooveNod = musicGroove ? Math.sin(t * 4.2) * 0.042 : 0;
+    const grooveTilt = musicGroove ? Math.sin(t * 2.1) * 0.032 : 0;
+    const glanceYaw =
+      state === 'focusing'
+        ? Math.sin(t * 0.28) > 0.86
+          ? (Math.sin(t * 0.28) - 0.86) * 2.4
+          : 0
+        : Math.sin(t * 0.45) * 0.14;
+
     const k = 1 - Math.exp(-delta * 6);
     upper.current.rotation.x += (lean - upper.current.rotation.x) * k;
     upper.current.scale.y = 1 + breathe;
@@ -141,8 +153,9 @@ export function Avatar3D({ occupant, isSelf, modelUrl }: Avatar3DProps) {
     armR.current.rotation.x += (rArm - armR.current.rotation.x) * k * 1.4;
     armL.current.rotation.z += (lSplay - armL.current.rotation.z) * k;
     armR.current.rotation.z += (rSplay - armR.current.rotation.z) * k;
-    head.current.rotation.z += (headTilt - head.current.rotation.z) * k;
-    head.current.rotation.x += (headNod - head.current.rotation.x) * k;
+    head.current.rotation.z += (headTilt + grooveTilt - head.current.rotation.z) * k;
+    head.current.rotation.x += (headNod + grooveNod - head.current.rotation.x) * k;
+    head.current.rotation.y += (glanceYaw - head.current.rotation.y) * k;
 
     // 眨眼
     if (eyes.current) {
@@ -224,7 +237,7 @@ export function Avatar3D({ occupant, isSelf, modelUrl }: Avatar3DProps) {
         )}
       </group>
 
-      <DeskItems prop={avatar.deskProp} state={state} reading={reading} isSelf={isSelf} />
+      <DeskItems prop={avatar.deskProp} state={state} reading={reading} isSelf={isSelf} isSofa={isSofa} />
 
       <group ref={particles} visible={false}>
         {Array.from({ length: 7 }).map((_, i) => (
@@ -387,15 +400,28 @@ function Torso({ avatar }: { avatar: AvatarConfig }) {
 }
 
 function Arm({ avatar }: { avatar: AvatarConfig }) {
+  const cuffColor = useMemo(() => '#' + new THREE.Color(avatar.outfitColor).multiplyScalar(0.84).getHexString(), [avatar.outfitColor]);
   return (
     <group>
-      <mesh position={[0, -0.13, 0]} castShadow>
-        <capsuleGeometry args={[0.058, 0.16, 4, 10]} />
-        <primitive object={mat(avatar.outfitColor)} attach="material" />
+      {/* 圆润肩部接缝 */}
+      <mesh position={[0, -0.02, 0]} castShadow>
+        <sphereGeometry args={[0.064, 14, 10]} />
+        <primitive object={mat(avatar.outfitColor, { rough: 0.72 })} attach="material" />
       </mesh>
-      <mesh position={[0, -0.27, 0]}>
-        <sphereGeometry args={[0.052, 10, 8]} />
-        <primitive object={mat(avatar.skinColor)} attach="material" />
+      {/* 蓬松针织袖筒 */}
+      <mesh position={[0, -0.13, 0]} castShadow>
+        <capsuleGeometry args={[0.06, 0.15, 6, 14]} />
+        <primitive object={mat(avatar.outfitColor, { rough: 0.72 })} attach="material" />
+      </mesh>
+      {/* 精致罗纹袖口 */}
+      <mesh position={[0, -0.225, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.052, 0.015, 8, 16]} />
+        <primitive object={mat(cuffColor, { rough: 0.8 })} attach="material" />
+      </mesh>
+      {/* 软萌圆润小手 */}
+      <mesh position={[0, -0.275, 0]}>
+        <sphereGeometry args={[0.052, 14, 10]} />
+        <primitive object={mat(avatar.skinColor, { rough: 0.65 })} attach="material" />
       </mesh>
     </group>
   );
@@ -414,49 +440,60 @@ function Head({
   state: UserFocusState;
   reacting: boolean;
 }) {
-  const blushL = useMemo(() => onSphere(HEAD_R - 0.005, -0.17, -0.08), []);
-  const blushR = useMemo(() => onSphere(HEAD_R - 0.005, 0.17, -0.08), []);
+  const blushL = useMemo(() => onSphere(HEAD_R - 0.004, -0.165, -0.078), []);
+  const blushR = useMemo(() => onSphere(HEAD_R - 0.004, 0.165, -0.078), []);
   const happyEyes = state === 'break' || reacting;
-  const browTilt = state === 'focusing' ? 0.16 : happyEyes ? -0.18 : 0.02;
+  const browTilt = state === 'focusing' ? 0.14 : happyEyes ? -0.18 : 0.02;
 
   return (
     <group>
-      <mesh castShadow>
-        <sphereGeometry args={[HEAD_R, 24, 18]} />
-        <primitive object={mat(avatar.skinColor, { rough: 0.7 })} attach="material" />
+      {/* 32×24 丝滑细腻 Q 版头型 */}
+      <mesh castShadow scale={[1.02, 0.97, 0.99]}>
+        <sphereGeometry args={[HEAD_R, 32, 24]} />
+        <primitive object={mat(avatar.skinColor, { rough: 0.64 })} attach="material" />
       </mesh>
-      {/* 耳朵 */}
+      {/* 圆润小耳朵 */}
       {[-1, 1].map((s) => (
-        <mesh key={s} position={[s * 0.29, -0.02, 0]} scale={[0.6, 1, 0.8]}>
-          <sphereGeometry args={[0.06, 10, 8]} />
-          <primitive object={mat(avatar.skinColor, { rough: 0.7 })} attach="material" />
+        <mesh key={s} position={[s * 0.292, -0.018, 0]} scale={[0.58, 0.96, 0.78]}>
+          <sphereGeometry args={[0.058, 14, 10]} />
+          <primitive object={mat(avatar.skinColor, { rough: 0.65 })} attach="material" />
         </mesh>
       ))}
       {/* 精致小眉毛（随专注/休息情绪微调） */}
       {[-1, 1].map((s) => (
-        <mesh key={s} position={[s * 0.1, 0.065, 0.278]} rotation={[0, 0, -s * browTilt]}>
-          <capsuleGeometry args={[0.011, 0.045, 4, 8]} />
-          <primitive object={mat(avatar.hairColor)} attach="material" />
+        <mesh key={s} position={[s * 0.098, 0.068, 0.278]} rotation={[0, 0, -s * browTilt]}>
+          <capsuleGeometry args={[0.01, 0.044, 6, 10]} />
+          <primitive object={mat(avatar.hairColor, { rough: 0.6 })} attach="material" />
         </mesh>
       ))}
-      {/* 眼睛（休息/收到互动时变成软萌笑眯眼） */}
-      <group ref={eyesRef} position={[0, -0.02, 0]}>
+      {/* 双高光星眸 + 纤细上睫毛弧线（休息/收到互动时变成软萌笑眯眼） */}
+      <group ref={eyesRef} position={[0, -0.018, 0]}>
         {[-1, 1].map((s) => (
-          <group key={s} position={[s * 0.1, 0, 0.275]}>
+          <group key={s} position={[s * 0.098, 0, 0.275]}>
             {happyEyes ? (
               <mesh position={[0, -0.005, 0.01]} rotation={[0, 0, 0]}>
-                <torusGeometry args={[0.036, 0.01, 6, 12, Math.PI]} />
+                <torusGeometry args={[0.038, 0.01, 8, 16, Math.PI]} />
                 <primitive object={mat('#2b2024')} attach="material" />
               </mesh>
             ) : (
               <>
-                <mesh scale={[1, 1.25, 0.5]}>
-                  <sphereGeometry args={[0.038, 12, 10]} />
-                  <primitive object={mat('#2b2024', { rough: 0.3 })} attach="material" />
+                <mesh scale={[1, 1.24, 0.52]}>
+                  <sphereGeometry args={[0.039, 16, 14]} />
+                  <primitive object={mat('#22181c', { rough: 0.18, metal: 0.08 })} attach="material" />
                 </mesh>
-                <mesh position={[0.012, 0.016, 0.018]}>
-                  <sphereGeometry args={[0.012, 8, 6]} />
+                {/* 主星光高光点 + 副星光微点 */}
+                <mesh position={[0.013, 0.016, 0.019]}>
+                  <sphereGeometry args={[0.0125, 10, 8]} />
                   <meshBasicMaterial color="#ffffff" />
+                </mesh>
+                <mesh position={[-0.011, -0.014, 0.019]}>
+                  <sphereGeometry args={[0.006, 8, 6]} />
+                  <meshBasicMaterial color="#fff3e0" />
+                </mesh>
+                {/* 柔美微翘上睫毛 */}
+                <mesh position={[s * 0.006, 0.025, 0.014]} rotation={[0.1, 0, -s * 0.14]}>
+                  <torusGeometry args={[0.036, 0.0065, 6, 14, Math.PI * 0.78]} />
+                  <primitive object={mat('#22181c')} attach="material" />
                 </mesh>
               </>
             )}
@@ -464,20 +501,20 @@ function Head({
         ))}
       </group>
       {/* 立体 Q 弹小鼻头 */}
-      <mesh position={[0, -0.055, 0.296]} scale={[1.2, 0.85, 0.7]}>
-        <sphereGeometry args={[0.018, 8, 8]} />
-        <primitive object={mat(avatar.skinColor, { rough: 0.65 })} attach="material" />
+      <mesh position={[0, -0.055, 0.296]} scale={[1.15, 0.82, 0.68]}>
+        <sphereGeometry args={[0.017, 10, 8]} />
+        <primitive object={mat(avatar.skinColor, { rough: 0.6 })} attach="material" />
       </mesh>
-      {/* 腮红 */}
+      {/* 柔雾蜜桃腮红 */}
       {[blushL, blushR].map((b, i) => (
-        <mesh key={i} position={b.pos} quaternion={b.quat} scale={[1, 0.6, 0.2]}>
-          <sphereGeometry args={[0.05, 10, 8]} />
-          <primitive object={mat('#ff9eaa', { transparent: true, opacity: happyEyes ? 0.9 : 0.72 })} attach="material" />
+        <mesh key={i} position={b.pos} quaternion={b.quat} scale={[1.1, 0.62, 0.18]}>
+          <sphereGeometry args={[0.048, 12, 10]} />
+          <primitive object={mat('#ff9eaa', { transparent: true, opacity: happyEyes ? 0.86 : 0.66 })} attach="material" />
         </mesh>
       ))}
-      {/* 微笑 */}
+      {/* 治愈微笑 */}
       <mesh position={[0, -0.1, 0.287]} rotation={[0.25, 0, Math.PI]}>
-        <torusGeometry args={[happyEyes ? 0.038 : 0.03, 0.008, 6, 12, Math.PI]} />
+        <torusGeometry args={[happyEyes ? 0.038 : 0.029, 0.0075, 8, 16, Math.PI]} />
         <primitive object={mat('#7a3b3b')} attach="material" />
       </mesh>
       <Hair avatar={avatar} />
@@ -488,7 +525,7 @@ function Head({
 }
 
 function Hair({ avatar }: { avatar: AvatarConfig }) {
-  const m = mat(avatar.hairColor, { rough: 0.75 });
+  const m = mat(avatar.hairColor, { rough: 0.56 });
   const curls = useMemo(() => {
     if (avatar.hairStyle !== 'curly') return [];
     const out: [number, number, number][] = [];
@@ -496,7 +533,6 @@ function Hair({ avatar }: { avatar: AvatarConfig }) {
       const theta = 0.12 * Math.PI + (i % 3) * 0.17 * Math.PI + (i % 2) * 0.05;
       const phi = (i / 26) * Math.PI * 2 * 3;
       const dir = new THREE.Vector3(Math.sin(theta) * Math.sin(phi), Math.cos(theta), Math.sin(theta) * Math.cos(phi));
-      // 跳过脸部区域
       if (dir.z > 0.55 && dir.y < 0.55) continue;
       out.push(dir.multiplyScalar(0.31).toArray() as [number, number, number]);
     }
@@ -505,40 +541,43 @@ function Hair({ avatar }: { avatar: AvatarConfig }) {
 
   return (
     <group>
-      {/* 发顶 */}
-      <mesh rotation={[-0.42, 0, 0]} castShadow material={m}>
-        <sphereGeometry args={[0.318, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.52]} />
+      {/* 柔顺饱满发冠（32×20 高精度平滑曲面） */}
+      <mesh position={[0, 0.024, -0.022]} scale={[1.04, 0.98, 1.03]} castShadow material={m}>
+        <sphereGeometry args={[0.315, 32, 20]} />
       </mesh>
-      {/* 后脑 */}
-      <mesh position={[0, -0.02, -0.06]} scale={[1, 0.95, 0.9]} material={m}>
-        <sphereGeometry args={[0.3, 18, 14, Math.PI * 0.5 + 1.2, Math.PI * 2 - 2.4, 0, Math.PI * 0.62]} />
+      {/* 柔顺流线斜刘海（平滑贴合额头，告别颗粒块状感） */}
+      <mesh position={[-0.088, 0.145, 0.212]} rotation={[0.18, 0.12, 0.24]} scale={[1.18, 0.48, 0.52]} castShadow material={m}>
+        <sphereGeometry args={[0.155, 20, 14]} />
       </mesh>
-      {/* 刘海 */}
-      {[-0.13, -0.04, 0.06, 0.15].map((x, i) => (
-        <mesh key={x} position={[x, 0.14 - Math.abs(x) * 0.25, 0.25 - Math.abs(x) * 0.25]} rotation={[0.4, 0, x * 1.5]} scale={[1, 0.7, 0.55]} material={m}>
-          <sphereGeometry args={[i % 2 ? 0.08 : 0.085, 10, 8]} />
+      <mesh position={[0.098, 0.15, 0.208]} rotation={[0.18, -0.14, -0.28]} scale={[1.08, 0.44, 0.48]} castShadow material={m}>
+        <sphereGeometry args={[0.145, 20, 14]} />
+      </mesh>
+      {/* 修饰脸颊的柔和鬓角侧发 */}
+      {[-1, 1].map((s) => (
+        <mesh key={s} position={[s * 0.258, -0.028, 0.068]} rotation={[0.08, 0, s * 0.08]} scale={[0.52, 1.48, 0.72]} material={m}>
+          <sphereGeometry args={[0.085, 16, 12]} />
         </mesh>
       ))}
       {avatar.hairStyle === 'bun' && (
         <>
-          <mesh position={[0, 0.34, -0.06]} castShadow material={m}>
-            <sphereGeometry args={[0.12, 14, 12]} />
+          <mesh position={[0, 0.34, -0.07]} castShadow material={m}>
+            <sphereGeometry args={[0.125, 22, 16]} />
           </mesh>
-          <mesh position={[0, 0.25, -0.05]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.07, 0.018, 6, 14]} />
-            <primitive object={mat('#ff8fa3')} attach="material" />
+          <mesh position={[0, 0.255, -0.06]} rotation={[Math.PI / 2 - 0.15, 0, 0]}>
+            <torusGeometry args={[0.075, 0.018, 10, 20]} />
+            <primitive object={mat('#f095a6', { rough: 0.45 })} attach="material" />
           </mesh>
         </>
       )}
       {avatar.hairStyle === 'bob' && (
-        <mesh position={[0, 0.01, 0]} material={mat(avatar.hairColor, { rough: 0.75, side: THREE.DoubleSide })}>
-          <sphereGeometry args={[0.338, 22, 14, Math.PI * 0.5 + 0.85, Math.PI * 2 - 1.7, 0, Math.PI * 0.7]} />
+        <mesh position={[0, -0.015, -0.045]} scale={[1.06, 0.88, 0.98]} material={m}>
+          <sphereGeometry args={[0.318, 28, 18]} />
         </mesh>
       )}
       {avatar.hairStyle === 'curly' &&
         curls.map((p, i) => (
           <mesh key={i} position={p} material={m}>
-            <icosahedronGeometry args={[0.085, 1]} />
+            <sphereGeometry args={[0.082, 12, 10]} />
           </mesh>
         ))}
     </group>
@@ -549,13 +588,13 @@ function Headwear({ kind }: { kind: AvatarConfig['headwear']; hairColor: string 
   switch (kind) {
     case 'beret':
       return (
-        <group position={[0.03, 0.27, -0.02]} rotation={[-0.15, 0, -0.28]}>
-          <mesh castShadow scale={[1, 0.35, 1]}>
-            <sphereGeometry args={[0.3, 18, 12]} />
-            <primitive object={mat('#c44d4d')} attach="material" />
+        <group position={[0.03, 0.285, -0.02]} rotation={[-0.15, 0, -0.24]}>
+          <mesh castShadow scale={[1.06, 0.36, 1.04]}>
+            <sphereGeometry args={[0.3, 28, 18]} />
+            <primitive object={mat('#c44d4d', { rough: 0.78 })} attach="material" />
           </mesh>
           <mesh position={[0, 0.1, 0]}>
-            <cylinderGeometry args={[0.012, 0.02, 0.05, 6]} />
+            <cylinderGeometry args={[0.012, 0.02, 0.05, 10]} />
             <primitive object={mat('#a23b3b')} attach="material" />
           </mesh>
         </group>

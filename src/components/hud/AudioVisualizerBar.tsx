@@ -72,8 +72,8 @@ export function AudioVisualizerBar() {
   if (!visible || pureMode) return null;
 
   return (
-    <div className="pointer-events-none fixed bottom-5 left-1/2 z-20 hidden -translate-x-1/2 md:block">
-      <canvas ref={canvasRef} width={360} height={42} className="opacity-90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]" />
+    <div className="pointer-events-none fixed bottom-6 left-1/2 z-20 hidden -translate-x-1/2 xl:block">
+      <canvas ref={canvasRef} width={300} height={36} className="opacity-85 drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]" />
     </div>
   );
 }

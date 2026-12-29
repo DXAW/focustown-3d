@@ -1,100 +1,35 @@
 'use client';
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { mat, canvasTexture } from '../materials';
+import { mat } from '../materials';
+import { VistaPanorama } from '../VistaPanorama';
+import { LiveWallClock } from '../RoomDecor';
 import { seededRandom } from '@/lib/utils';
 
 /**
- * 场景 6：星际观测舱（space_pod）——升级版
- * - 室外远景/高景：巨大的旋转蓝色地球（海洋 + 绿色/沙色大陆板块 + 极地冰盖 + 独立旋转白云层 + 淡蓝大气辉光 + 绕轨月球 + 深空星海与遥远土星）
- * - 室内精细装饰：奶油白与暖琥珀舱室、生态绿植舱、双联星图仪表台、漂浮全息太阳系星环、地面发光导引环
+ * 场景 6：星际观测舱（space_pod）——电影实景版
+ * - 室外电影级高清深空蔚蓝地球轨道全景环幕 + 260 颗 3D 闪烁深空星尘
+ * - 室内精细装饰：奶油白与暖琥珀舱室、生态绿植舱、双联星图仪表台、实时舱内挂钟、漂浮全息太阳系星环、地面发光导引环
  */
 export function SpacePodRoom() {
-  const earthRef = useRef<THREE.Mesh>(null);
-  const cloudsRef = useRef<THREE.Mesh>(null);
-  const moonPivotRef = useRef<THREE.Group>(null);
   const holoRef = useRef<THREE.Group>(null);
   const starsRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
-  const earthTex = useMemo(
-    () =>
-      canvasTexture(512, 256, (ctx) => {
-        // 深邃海洋渐变
-        const g = ctx.createLinearGradient(0, 0, 0, 256);
-        g.addColorStop(0, '#eef7ff');
-        g.addColorStop(0.1, '#1e5aa8');
-        g.addColorStop(0.5, '#194f96');
-        g.addColorStop(0.9, '#1e5aa8');
-        g.addColorStop(1, '#eef7ff');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, 512, 256);
-
-        // 大陆板块（亚欧、非洲、美洲、大洋洲风格色块）
-        const blobs: [number, number, number, number, string][] = [
-          [95, 95, 42, 32, '#4ea362'],
-          [125, 165, 24, 34, '#5eb36d'],
-          [265, 85, 58, 30, '#4d9f60'],
-          [325, 108, 44, 24, '#65b372'],
-          [275, 145, 30, 38, '#c2b06b'],
-          [385, 175, 28, 18, '#b8945e'],
-          [215, 72, 22, 16, '#56a868'],
-          [440, 115, 18, 22, '#4ea362'],
-        ];
-        blobs.forEach(([x, y, rx, ry, col]) => {
-          ctx.fillStyle = col;
-          ctx.beginPath();
-          ctx.ellipse(x, y, rx, ry, 0.25, 0, Math.PI * 2);
-          ctx.fill();
-        });
-        // 极地冰盖
-        ctx.fillStyle = '#f2f8ff';
-        ctx.fillRect(0, 0, 512, 18);
-        ctx.fillRect(0, 238, 512, 18);
-      }),
-    [],
-  );
-
-  const cloudTex = useMemo(
-    () =>
-      canvasTexture(512, 256, (ctx) => {
-        ctx.clearRect(0, 0, 512, 256);
-        const rnd = seededRandom(5050);
-        for (let i = 0; i < 65; i++) {
-          ctx.fillStyle = `rgba(255, 255, 255, ${0.22 + rnd() * 0.42})`;
-          ctx.beginPath();
-          ctx.ellipse(rnd() * 512, 25 + rnd() * 206, 18 + rnd() * 48, 5 + rnd() * 10, (rnd() - 0.5) * 0.4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }),
-    [],
-  );
-
-  useEffect(
-    () => () => {
-      earthTex.dispose();
-      cloudTex.dispose();
-    },
-    [earthTex, cloudTex],
-  );
-
   const stars = useMemo(() => {
     const rnd = seededRandom(2099);
     return Array.from({ length: 260 }, () => ({
-      x: (rnd() - 0.5) * 34,
+      x: (rnd() - 0.5) * 30,
       y: -1 + rnd() * 13,
-      z: -8.5 - rnd() * 14,
-      s: 0.025 + rnd() * 0.06,
+      z: -7.5 - rnd() * 12,
+      s: 0.025 + rnd() * 0.055,
       phase: rnd() * Math.PI * 2,
     }));
   }, []);
 
   useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime;
-    if (earthRef.current) earthRef.current.rotation.y += delta * 0.055;
-    if (cloudsRef.current) cloudsRef.current.rotation.y += delta * 0.08;
-    if (moonPivotRef.current) moonPivotRef.current.rotation.y += delta * 0.12;
     if (holoRef.current) {
       holoRef.current.rotation.y += delta * 0.55;
       holoRef.current.position.y = 1.18 + Math.sin(t * 2) * 0.04;
@@ -229,43 +164,10 @@ export function SpacePodRoom() {
         </group>
       </group>
 
-      {/* ========== 室外远景/高景：巨大的旋转蔚蓝地球 + 白云层 + 大气辉光 + 绕轨月球 + 深空星海 ========== */}
-      <group position={[0.5, 2.4, -15.5]} rotation={[0.22, 0, -0.18]}>
-        {/* 蔚蓝地球主体 */}
-        <mesh ref={earthRef}>
-          <sphereGeometry args={[4.2, 36, 28]} />
-          <meshStandardMaterial map={earthTex} roughness={0.62} metalness={0.08} emissive="#0d2854" emissiveIntensity={0.35} />
-        </mesh>
-        {/* 独立缓慢自转的白云层 */}
-        <mesh ref={cloudsRef}>
-          <sphereGeometry args={[4.28, 32, 24]} />
-          <meshStandardMaterial map={cloudTex} transparent opacity={0.85} depthWrite={false} roughness={0.9} />
-        </mesh>
-        {/* 淡蓝大气辉光圈 */}
-        <mesh>
-          <sphereGeometry args={[4.48, 32, 24]} />
-          <meshBasicMaterial color="#68c5ff" transparent opacity={0.14} side={THREE.BackSide} toneMapped={false} />
-        </mesh>
-        {/* 绕地球公转的月球 */}
-        <group ref={moonPivotRef} rotation={[0.15, 0.8, 0]}>
-          <mesh position={[6.5, 0.6, 0]}>
-            <sphereGeometry args={[0.72, 18, 14]} />
-            <primitive object={mat('#d9dde6', { rough: 0.9, emissive: '#667085', emissiveIntensity: 0.25 })} attach="material" />
-          </mesh>
-        </group>
-      </group>
+      <LiveWallClock position={[-6.02, 3.35, 1.2]} />
 
-      {/* 远景遥远土星 */}
-      <group position={[-8.8, 5.2, -21]} rotation={[0.35, 0, 0.3]}>
-        <mesh>
-          <sphereGeometry args={[1.1, 18, 14]} />
-          <primitive object={mat('#e8b882')} attach="material" />
-        </mesh>
-        <mesh rotation={[Math.PI / 2.2, 0, 0]}>
-          <ringGeometry args={[1.5, 2.2, 32]} />
-          <meshBasicMaterial color="#ffe4b8" transparent opacity={0.5} side={THREE.DoubleSide} toneMapped={false} />
-        </mesh>
-      </group>
+      {/* ========== 室外电影级高清蔚蓝地球深空实景环幕 + 闪烁星海 ========== */}
+      <VistaPanorama src="/vistas/space_pod.jpg" radius={22} height={19.5} y={2.8} z={-5.2} />
 
       {/* 深空星海（InstancedMesh） */}
       <instancedMesh ref={starsRef} args={[undefined, undefined, stars.length]}>

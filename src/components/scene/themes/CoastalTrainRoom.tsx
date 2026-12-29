@@ -3,30 +3,18 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mat } from '../materials';
-import { seededRandom } from '@/lib/utils';
+import { VistaPanorama } from '../VistaPanorama';
+import { LiveWallClock, WindowCurtains } from '../RoomDecor';
 
 /**
  * 场景 3：海边慢车（coastal_train）
- * - 复古木质海滨列车车厢（类似江之电 / 千与千寻海上列车）
- * - 宽大观海车窗 + 金橘色黄昏海面 + 飞驰而过的海岸电线杆与海鸥剪影（InstancedMesh）
- * - 车厢顶部拉环、暖黄壁灯、木质小桌与微幅列车行进轻晃
+ * - 复古木质海滨列车车厢（类似江之电 / 千与千寻海上列车）+ 窗帘与实时挂钟
+ * - 室外电影级黄昏海岸海面实景环幕 + 飞驰而过的 3D 海岸电线杆（InstancedMesh）与柔和车厢行进轻晃
  */
 export function CoastalTrainRoom() {
   const cabinRef = useRef<THREE.Group>(null);
   const polesRef = useRef<THREE.InstancedMesh>(null);
-  const wavesRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
-
-  const waveData = useMemo(() => {
-    const rnd = seededRandom(7731);
-    return Array.from({ length: 140 }, () => ({
-      x: (rnd() - 0.5) * 28,
-      z: -5.5 - rnd() * 11,
-      w: 0.5 + rnd() * 1.3,
-      speed: 2.2 + rnd() * 1.4,
-      phase: rnd() * Math.PI * 2,
-    }));
-  }, []);
 
   const poleX = useMemo(() => Array.from({ length: 7 }, (_, i) => -18 + i * 6), []);
 
@@ -49,21 +37,6 @@ export function CoastalTrainRoom() {
         polesRef.current.setMatrixAt(i, dummy.matrix);
       }
       polesRef.current.instanceMatrix.needsUpdate = true;
-    }
-    // 夕阳海面波光粼粼（InstancedMesh）
-    if (wavesRef.current) {
-      for (let i = 0; i < waveData.length; i++) {
-        const w = waveData[i];
-        w.x -= delta * w.speed;
-        if (w.x < -14) w.x = 14;
-        const shimmer = 0.65 + Math.sin(t * 3 + w.phase) * 0.35;
-        dummy.position.set(w.x, -0.52, w.z);
-        dummy.rotation.set(-Math.PI / 2, 0, 0);
-        dummy.scale.set(w.w * shimmer, 0.09, 1);
-        dummy.updateMatrix();
-        wavesRef.current.setMatrixAt(i, dummy.matrix);
-      }
-      wavesRef.current.instanceMatrix.needsUpdate = true;
     }
   });
 
@@ -203,20 +176,11 @@ export function CoastalTrainRoom() {
         ))}
       </group>
 
-      {/* 窗外黄昏海面 + 落日 + 飞驰海岸电线杆 */}
-      <mesh position={[0, -0.62, -11.5]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[42, 16]} />
-        <primitive object={mat('#354f7a', { rough: 0.25, metal: 0.35 })} attach="material" />
-      </mesh>
-      {/* 落日余晖球 */}
-      <mesh position={[-2.5, 2.4, -18]}>
-        <sphereGeometry args={[1.9, 20, 20]} />
-        <primitive object={mat('#ffd28a', { emissive: '#ff8a4c', emissiveIntensity: 2.0, toneMapped: false })} attach="material" />
-      </mesh>
-      <instancedMesh ref={wavesRef} args={[undefined, undefined, waveData.length]}>
-        <planeGeometry args={[1, 1]} />
-        <meshBasicMaterial color="#ffd99a" transparent opacity={0.75} toneMapped={false} />
-      </instancedMesh>
+      <WindowCurtains width={11.6} z={-3.25} color="#7d4635" />
+      <LiveWallClock position={[-6.22, 2.95, 0.2]} />
+
+      {/* 窗外电影级黄昏海岸实景环幕 + 飞驰海岸电线杆 */}
+      <VistaPanorama src="/vistas/coastal_train.jpg" radius={17} height={15.5} y={2.2} z={-3.4} />
       <instancedMesh ref={polesRef} args={[undefined, undefined, poleX.length]}>
         <cylinderGeometry args={[0.06, 0.08, 4.6, 6]} />
         <primitive object={mat('#2b2538')} attach="material" />

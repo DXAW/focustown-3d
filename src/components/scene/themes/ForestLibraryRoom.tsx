@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mat, woodPlankMat, wovenRugMat } from '../materials';
+import { VistaPanorama } from '../VistaPanorama';
+import { LiveWallClock, WindowCurtains } from '../RoomDecor';
 import { seededRandom } from '@/lib/utils';
 import { useRoomStore } from '@/stores/useRoomStore';
 import { playChime } from '@/lib/audioEngine';
@@ -16,7 +18,7 @@ const GLOBE_QUOTES = [
 
 /**
  * 场景 4：森林图书馆（forest_lib）
- * - 树屋原木地板 + 拱形森系大窗 + 窗外低多边形松林
+ * - 树屋原木地板 + 拱形森系大窗 + 苔绿窗帘与实时挂钟 + 室外电影级雾林实景环幕
  * - InstancedMesh 飘浮金色萤火虫 + 垂吊常春藤 + 复古黄铜阅读台灯 + 可转动复古地球仪
  */
 export function ForestLibraryRoom() {
@@ -46,16 +48,6 @@ export function ForestLibraryRoom() {
       phase: rnd() * Math.PI * 2,
       speed: 0.6 + rnd() * 0.9,
       r: 0.03 + rnd() * 0.04,
-    }));
-  }, []);
-
-  const trees = useMemo(() => {
-    const rnd = seededRandom(3301);
-    return Array.from({ length: 14 }, (_, i) => ({
-      x: -9 + i * 1.4 + (rnd() - 0.5) * 0.5,
-      z: -7.2 - rnd() * 4.2,
-      h: 2.8 + rnd() * 2.2,
-      c: i % 2 ? '#2c5e43' : '#3a7252',
     }));
   }, []);
 
@@ -217,23 +209,9 @@ export function ForestLibraryRoom() {
         ))}
       </group>
 
-      {/* 窗外多层远景森林山脉 + 近景低多边形松林 + 萤火虫 */}
-      <mesh position={[0, -0.62, -13]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[48, 22]} />
-        <primitive object={mat('#183024')} attach="material" />
-      </mesh>
-      {/* 远景层叠雾林青山 */}
-      {[
-        { x: -12, z: -18, r: 7.2, h: 9.5, c: '#193b2e' },
-        { x: -3.5, z: -20, r: 8.5, h: 11.8, c: '#153428' },
-        { x: 5.5, z: -19, r: 7.8, h: 10.6, c: '#18382c' },
-        { x: 13, z: -17, r: 6.5, h: 8.4, c: '#1c4032' },
-      ].map((m, i) => (
-        <mesh key={i} position={[m.x, m.h / 2 - 0.7, m.z]}>
-          <coneGeometry args={[m.r, m.h, 7]} />
-          <primitive object={mat(m.c, { flat: true })} attach="material" />
-        </mesh>
-      ))}
+      <WindowCurtains width={11.8} z={-5.22} color="#2d4f3d" />
+      <LiveWallClock position={[-6.02, 3.45, 1.2]} />
+
       {/* 室内细节：书架木爬梯 + 右侧角落可转动复古地球仪架 */}
       <group position={[-5.45, 1.5, -0.35]} rotation={[0, 0, -0.18]}>
         {[-0.22, 0.22].map((z) => (
@@ -271,22 +249,9 @@ export function ForestLibraryRoom() {
           <primitive object={mat('#c9a86a', { metal: 0.6, rough: 0.3 })} attach="material" />
         </mesh>
       </group>
-      {trees.map((tr, i) => (
-        <group key={i} position={[tr.x, -0.6, tr.z]}>
-          <mesh position={[0, 0.7, 0]}>
-            <cylinderGeometry args={[0.14, 0.2, 1.4, 7]} />
-            <primitive object={mat('#4e3624', { flat: true })} attach="material" />
-          </mesh>
-          <mesh position={[0, 1.7, 0]}>
-            <coneGeometry args={[0.95, tr.h * 0.6, 7]} />
-            <primitive object={mat(tr.c, { flat: true })} attach="material" />
-          </mesh>
-          <mesh position={[0, 1.7 + tr.h * 0.35, 0]}>
-            <coneGeometry args={[0.7, tr.h * 0.5, 7]} />
-            <primitive object={mat(tr.c, { flat: true })} attach="material" />
-          </mesh>
-        </group>
-      ))}
+
+      {/* 窗外电影级雾林青山实景环幕 + 飘浮金色萤火虫 */}
+      <VistaPanorama src="/vistas/forest_lib.jpg" radius={18} height={16.5} y={2.6} z={-5.2} />
       <instancedMesh ref={firefliesRef} args={[undefined, undefined, fireflies.length]}>
         <sphereGeometry args={[1, 6, 6]} />
         <meshBasicMaterial color="#e8ff99" toneMapped={false} />

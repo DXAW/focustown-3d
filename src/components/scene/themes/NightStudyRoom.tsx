@@ -3,13 +3,23 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mat, canvasTexture, woodPlankMat, wovenRugMat } from '../materials';
-import { FramedArtwork, GrandFireplace, IndoorPlant, LoungeSofaArea, TallBookcase, WarmChandelier } from '../RoomDecor';
+import { VistaPanorama } from '../VistaPanorama';
+import {
+  FramedArtwork,
+  GrandFireplace,
+  IndoorPlant,
+  LiveWallClock,
+  LoungeSofaArea,
+  TallBookcase,
+  WarmChandelier,
+  WindowCurtains,
+} from '../RoomDecor';
 import { seededRandom } from '@/lib/utils';
 
 /**
  * 场景 2：深夜亮灯大书房（night_study）
- * - 扩建 16.8 × 13.8 复古学院派书房：可点击添柴的红砖壁炉、星夜/海港/植物学油画廊、顶天立地书架、
- *   森林绿丝绒阅读沙发角、黄铜枝形吊灯与地毯上安睡的 3D 小猫
+ * - 扩建 16.8 × 13.8 复古学院派书房：观星落地窗 + 深蓝丝绒窗帘 + 实时黄铜挂钟 + 可点击添柴红砖壁炉、油画廊、顶天立地书架、
+ *   森林绿丝绒阅读沙发角、黄铜枝形吊灯与地毯上安睡的 3D 小猫 + 窗外高清实景星夜全景环幕
  */
 export function NightStudyRoom() {
   const woodTex = useMemo(
@@ -201,12 +211,12 @@ export function NightStudyRoom() {
       <FloorLamp position={[-4.8, 0, -4.4]} />
       <TallPlant position={[4.8, 0, -4.4]} />
 
-      {/* 窗外星空 + 弯月 */}
+      <WindowCurtains width={6.4} z={-5.22} color="#283452" />
+      <LiveWallClock position={[-8.22, 3.72, 1.55]} />
+
+      {/* 窗外电影级深夜星空实景环幕 + 立体闪烁星辰 */}
+      <VistaPanorama src="/vistas/night_study.jpg" />
       <StarField />
-      <mesh position={[2.2, 3.4, -10.5]}>
-        <sphereGeometry args={[0.55, 16, 16]} />
-        <primitive object={mat('#fff5cc', { emissive: '#ffe999', emissiveIntensity: 1.6, toneMapped: false })} attach="material" />
-      </mesh>
     </group>
   );
 }

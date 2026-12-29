@@ -1,0 +1,19 @@
+{
+  "name": "FocusTown 3D — 治愈系多人实时虚拟自习室",
+  "short_name": "FocusTown 3D",
+  "description": "PC 沉浸式 3D 窗景自习室 · 番茄钟 · 黑胶 Lo-Fi 音乐 · 桌宠与好友联机",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#11182c",
+  "orientation": "any",
+  "categories": ["productivity", "education", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

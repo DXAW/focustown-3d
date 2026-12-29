@@ -17,6 +17,12 @@ const SKY_PALETTES: Record<ThemeId, { top: string; mid: string; bottom: string; 
   manhattan_park: { top: '#081b3d', mid: '#163c78', bottom: '#2b5ca3', sun: '#5a8fd6', sunDir: [0.05, 0.22, -0.97] },
   // 匹配参考图 3：纽约第五大道冬日飘雪灰蓝暮空（留出帝国大厦发光塔尖的高对比度）
   nyc_winter: { top: '#1c2d45', mid: '#38506e', bottom: '#687f9b' },
+  // 场景 11：江南烟雨茶舍（青绿烟岚细雨暮色）
+  jiangnan_teahouse: { top: '#1c333b', mid: '#3f636b', bottom: '#9cb3ad' },
+  // 场景 12：上海外滩陆家嘴江景（魔都深蓝霓虹夜空）
+  shanghai_bund: { top: '#060e24', mid: '#12264d', bottom: '#2b3e6b' },
+  // 场景 13：故宫秋韵红墙书院（北京金秋晴空暖阳）
+  beijing_siheyuan: { top: '#2b4f7a', mid: '#7896b0', bottom: '#f5cfa0', sun: '#ffe8ad', sunDir: [0.42, 0.3, -0.85] },
 };
 
 /**

@@ -11,7 +11,10 @@ export type ThemeId =
   | 'snow_chalet'
   | 'harbor_cafe'
   | 'manhattan_park'
-  | 'nyc_winter';
+  | 'nyc_winter'
+  | 'jiangnan_teahouse'
+  | 'shanghai_bund'
+  | 'beijing_siheyuan';
 export type LightingMood = 'warm' | 'dusk' | 'moonlight' | 'auto';
 export type GraphicsQuality = 'low' | 'medium' | 'cinema';
 
@@ -85,7 +88,7 @@ export interface ReactionEvent {
 export interface SeatDef {
   position: [number, number, number];
   rotationY: number;
-  chair: 'stool' | 'chair' | 'booth';
+  chair: 'stool' | 'chair' | 'booth' | 'sofa';
 }
 
 export type PetKind = 'orange_cat' | 'cat_figurine' | 'shiba' | 'bunny' | 'rug_cat';

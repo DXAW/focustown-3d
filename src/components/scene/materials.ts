@@ -651,7 +651,10 @@ export type ArtworkTheme =
   | 'alpine_sunrise'
   | 'winter_fifth'
   | 'botanical_gold'
-  | 'sunset_harbor';
+  | 'sunset_harbor'
+  | 'ink_mountains'
+  | 'bamboo_ink'
+  | 'ginkgo_palace';
 
 /** 程序化高清油画 / 艺术壁画 PBR 材质（含画布亚麻肌理与印象派笔触，零外链 CDN） */
 export function artworkPaintingMat(theme: ArtworkTheme): THREE.MeshStandardMaterial {
@@ -897,6 +900,104 @@ export function artworkPaintingMat(theme: ArtworkTheme): THREE.MeshStandardMater
         ctx.fill();
         ctx.restore();
       }
+    } else if (theme === 'ink_mountains') {
+      // 千里江山青绿山水画（绢本米黄 + 烟岚青绿叠嶂 + 朱红印章）
+      const bg = ctx.createLinearGradient(0, 0, 0, 384);
+      bg.addColorStop(0, '#e8dec5');
+      bg.addColorStop(0.55, '#dfd2b3');
+      bg.addColorStop(1, '#cfc09e');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 512, 384);
+      const drawRange = (baseY: number, amp: number, freq: number, phase: number, col: string) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(0, 384);
+        for (let x = 0; x <= 512; x += 8) {
+          const y = baseY - Math.abs(Math.sin(x * freq + phase)) * amp - Math.sin(x * freq * 2.1) * (amp * 0.25);
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(512, 384);
+        ctx.closePath();
+        ctx.fill();
+      };
+      drawRange(215, 115, 0.011, 0.4, 'rgba(65,112,118,0.52)');
+      drawRange(258, 105, 0.014, 1.8, '#2d6864');
+      drawRange(312, 85, 0.017, 3.1, '#1d4c49');
+      // 烟云留白带
+      const mist = ctx.createLinearGradient(0, 175, 0, 260);
+      mist.addColorStop(0, 'rgba(235,225,200,0)');
+      mist.addColorStop(0.5, 'rgba(238,229,204,0.68)');
+      mist.addColorStop(1, 'rgba(235,225,200,0)');
+      ctx.fillStyle = mist;
+      ctx.fillRect(0, 175, 512, 85);
+      // 落款朱红印章
+      ctx.fillStyle = '#a82c26';
+      ctx.fillRect(452, 42, 20, 20);
+      ctx.fillRect(454, 70, 16, 16);
+    } else if (theme === 'bamboo_ink') {
+      // 江南水墨翠竹图（宣纸底 + 墨竹节 + 飞白竹叶 + 朱印）
+      ctx.fillStyle = '#efe7d6';
+      ctx.fillRect(0, 0, 512, 384);
+      for (const [bx, lean, col, w] of [
+        [165, 18, '#24302c', 8],
+        [245, -14, '#182420', 10],
+        [325, 22, '#3d4f48', 6],
+      ] as [number, number, string, number][]) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(bx, 384);
+        ctx.quadraticCurveTo(bx + lean, 190, bx + lean * 1.4, 32);
+        ctx.stroke();
+        // 竹节与水墨竹叶
+        for (let j = 0; j < 6; j++) {
+          const ty = 340 - j * 52;
+          const tx = bx + lean * (j / 6);
+          ctx.fillStyle = col;
+          for (let l = 0; l < 4; l++) {
+            ctx.save();
+            ctx.translate(tx + (l - 1.5) * 14, ty - l * 6);
+            ctx.rotate((l % 2 === 0 ? -0.55 : 0.65) + rnd() * 0.25);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 26, 5.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+      ctx.fillStyle = '#b02e28';
+      ctx.fillRect(52, 48, 22, 22);
+    } else if (theme === 'ginkgo_palace') {
+      // 故宫红墙金秋银杏画（宫墙朱红 + 金色琉璃瓦 + 满树金黄银杏）
+      const bg = ctx.createLinearGradient(0, 0, 0, 384);
+      bg.addColorStop(0, '#5a82b0');
+      bg.addColorStop(0.55, '#d9b584');
+      bg.addColorStop(1, '#8c2824');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 512, 384);
+      // 宫墙与琉璃瓦檐
+      ctx.fillStyle = '#992a24';
+      ctx.fillRect(0, 210, 512, 174);
+      ctx.fillStyle = '#e6b23e';
+      ctx.beginPath();
+      ctx.moveTo(0, 212);
+      ctx.lineTo(512, 212);
+      ctx.lineTo(488, 176);
+      ctx.lineTo(24, 176);
+      ctx.closePath();
+      ctx.fill();
+      // 满树灿烂金黄银杏叶点彩
+      const ginkgoCols = ['#f7c948', '#f2a922', '#ffdf6b', '#d98a1c'];
+      for (let i = 0; i < 340; i++) {
+        ctx.fillStyle = ginkgoCols[Math.floor(rnd() * ginkgoCols.length)];
+        ctx.globalAlpha = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(60 + rnd() * 390, 36 + rnd() * 195, 8 + rnd() * 12, 5 + rnd() * 8, rnd() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#b02e28';
+      ctx.fillRect(454, 326, 20, 20);
     } else {
       // sunset_harbor
       const sky = ctx.createLinearGradient(0, 0, 0, 384);

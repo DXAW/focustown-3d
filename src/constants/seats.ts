@@ -24,12 +24,22 @@ const LONG_TABLE_ZM05: SeatDef[] = [
   { position: [2.7, 0, 0.35], rotationY: Math.PI, chair: 'chair' },
 ];
 
+const GRAND_SOFA_SEATS: SeatDef[] = [
+  { position: [-2.91, 0, 5.58], rotationY: Math.PI * 0.85, chair: 'sofa' },
+  { position: [-3.84, 0, 5.11], rotationY: Math.PI * 0.85, chair: 'sofa' },
+];
+
+const RAINY_SOFA_SEATS: SeatDef[] = [
+  { position: [-2.1, 0, 5.34], rotationY: Math.PI * 0.88, chair: 'sofa' },
+  { position: [-3.06, 0, 4.95], rotationY: Math.PI * 0.88, chair: 'sofa' },
+];
+
 /**
- * 每个场景 8 个座位的精确 3D 坐标与朝向。
- * rotationY = 0 表示角色面朝 +Z；桌面道具放在角色本地坐标 (0, 0.76, 0.5) 处。
+ * 每个场景的精确 3D 座位坐标与朝向（扩建大空间含 8 书桌座 + 2 柔软沙发休闲座）。
+ * rotationY = 0 表示角色面朝 +Z；桌面道具放在角色本地坐标 (0, 0.76, 0.5) 处；沙发座则置于膝上与身侧。
  */
 export const SEATS: Record<ThemeId, SeatDef[]> = {
-  // 1. 雨夜 24H 便利店
+  // 1. 雨夜 24H 便利店（8 座 + 2 沙发座）
   rainy_cafe: [
     { position: [-4.35, 0, -4.4], rotationY: HALF_PI, chair: 'booth' },
     { position: [-2.45, 0, -4.4], rotationY: -HALF_PI, chair: 'booth' },
@@ -39,9 +49,10 @@ export const SEATS: Record<ThemeId, SeatDef[]> = {
     { position: [-0.6, 0, -0.75], rotationY: 0, chair: 'stool' },
     { position: [-2.6, 0, 0.75], rotationY: Math.PI, chair: 'stool' },
     { position: [-0.6, 0, 0.75], rotationY: Math.PI, chair: 'stool' },
+    ...RAINY_SOFA_SEATS,
   ],
-  // 2. 深夜亮灯书房
-  night_study: LONG_TABLE_Z0,
+  // 2. 深夜亮灯大书房（8 座 + 2 沙发座）
+  night_study: [...LONG_TABLE_Z0, ...GRAND_SOFA_SEATS],
   // 3. 海边慢车
   coastal_train: [
     { position: [-4.35, 0, -2.0], rotationY: HALF_PI, chair: 'booth' },
@@ -59,8 +70,8 @@ export const SEATS: Record<ThemeId, SeatDef[]> = {
   sakura_rooftop: LONG_TABLE_ZM05,
   // 6. 星际观测舱
   space_pod: LONG_TABLE_Z0.map((s) => ({ ...s, chair: 'stool' })),
-  // 7. 雪山木屋
-  snow_chalet: LONG_TABLE_ZM05,
+  // 7. 金色晨曦雪林大木屋（8 座 + 2 沙发座）
+  snow_chalet: [...LONG_TABLE_ZM05, ...GRAND_SOFA_SEATS],
   // 8. 港口灯塔咖啡馆
   harbor_cafe: [
     { position: [-4.35, 0, -4.2], rotationY: HALF_PI, chair: 'booth' },
@@ -72,10 +83,16 @@ export const SEATS: Record<ThemeId, SeatDef[]> = {
     { position: [-2.4, 0, 0.75], rotationY: Math.PI, chair: 'chair' },
     { position: [-0.2, 0, 0.75], rotationY: Math.PI, chair: 'chair' },
   ],
-  // 9. 曼哈顿中央公园雨夜高空咖啡厅
-  manhattan_park: LONG_TABLE_ZM05,
-  // 10. 纽约雪夜第五大道
-  nyc_winter: LONG_TABLE_ZM05,
+  // 9. 曼哈顿中央公园雨夜高空艺术酒廊（8 座 + 2 沙发座）
+  manhattan_park: [...LONG_TABLE_ZM05, ...GRAND_SOFA_SEATS],
+  // 10. 纽约雪夜第五大道圣诞大客厅（8 座 + 2 沙发座）
+  nyc_winter: [...LONG_TABLE_ZM05, ...GRAND_SOFA_SEATS],
+  // 11. 江南烟雨茶舍（8 座 + 2 新中式罗汉榻沙发座）
+  jiangnan_teahouse: [...LONG_TABLE_ZM05, ...GRAND_SOFA_SEATS],
+  // 12. 上海外滩陆家嘴江景书廊（8 座 + 2 海派沙发座）
+  shanghai_bund: [...LONG_TABLE_ZM05, ...GRAND_SOFA_SEATS],
+  // 13. 故宫秋韵红墙书院（8 座 + 2 新中式丝绒沙发座）
+  beijing_siheyuan: [...LONG_TABLE_ZM05, ...GRAND_SOFA_SEATS],
 };
 
 export const SEAT_COUNT = 8;

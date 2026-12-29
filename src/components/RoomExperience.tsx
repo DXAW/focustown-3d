@@ -15,6 +15,11 @@ import { MobileNavBar } from '@/components/hud/MobileNavBar';
 import { PetCompanionModal } from '@/components/hud/PetCompanionModal';
 import { BreathingGuide } from '@/components/hud/BreathingGuide';
 import { AudioVisualizerBar } from '@/components/hud/AudioVisualizerBar';
+import { DesktopAudioDock } from '@/components/hud/DesktopAudioDock';
+import { MiniPiPOverlay } from '@/components/hud/MiniPiPOverlay';
+import { StreamPlayerPopover } from '@/components/hud/StreamPlayerPopover';
+import { StickyBoardModal } from '@/components/hud/StickyBoardModal';
+import { CoFocusPolaroidModal } from '@/components/hud/CoFocusPolaroidModal';
 import { ToastLayer } from '@/components/hud/ToastLayer';
 
 const StudyCanvas = dynamic(() => import('@/components/scene/StudyCanvas').then((m) => m.StudyCanvas), {
@@ -34,16 +39,21 @@ export function RoomExperience({ roomId }: { roomId: string }) {
       <StudyCanvas />
       <TopBar />
       <TimerDock />
+      <DesktopAudioDock />
       <AudioVisualizerBar />
       <MobileNavBar />
       <WardrobeDrawer />
       <AudioMixerPopover />
+      <StreamPlayerPopover />
       <TodoPopover />
       <PetCompanionModal />
       <BreathingGuide />
       <OccupantMenu />
       <StatsModal />
       <ReceiptModal />
+      <StickyBoardModal />
+      <CoFocusPolaroidModal />
+      <MiniPiPOverlay />
       <OnboardingModal />
       <ToastLayer />
     </main>

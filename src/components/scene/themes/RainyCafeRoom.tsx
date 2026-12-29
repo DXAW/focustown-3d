@@ -4,7 +4,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mat, canvasTexture } from '../materials';
 import { WindowGlass } from '../WindowGlass';
-import { FramedArtwork, IndoorPlant, LoungeSofaArea, WarmChandelier } from '../RoomDecor';
+import { VistaPanorama } from '../VistaPanorama';
+import { FramedArtwork, IndoorPlant, LiveWallClock, LoungeSofaArea, WarmChandelier, WindowCurtains } from '../RoomDecor';
 import { seededRandom } from '@/lib/utils';
 
 /**
@@ -174,61 +175,11 @@ export function RainyCafeRoom() {
       <PottedPlant position={[-5.2, 0, -4.6]} />
       <PottedPlant position={[3.2, 0, -4.7]} />
 
-      {/* 窗外雨夜街景：湿润柏油路面、斑马线、暖黄路灯、远景雨夜都市霓虹高楼 */}
-      <group position={[0, 0, -8.0]}>
-        <mesh position={[0, -0.58, 0]} receiveShadow>
-          <boxGeometry args={[24, 0.12, 7.2]} />
-          <primitive object={mat('#1b2236', { rough: 0.28, metal: 0.35 })} attach="material" />
-        </mesh>
-        {[-2.4, -1.2, 0, 1.2, 2.4].map((x) => (
-          <mesh key={x} position={[x, -0.51, 0.2]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.55, 1.8]} />
-            <primitive object={mat('#cfd6e3', { rough: 0.5 })} attach="material" />
-          </mesh>
-        ))}
-        <StreetLamp position={[-3.2, -0.52, -0.2]} />
-        <StreetLamp position={[3.6, -0.52, -0.5]} />
-        {/* 远景雨夜城市高楼群 */}
-        {[
-          { x: -9.5, h: 7.2, w: 2.6, c: '#182038', win: '#ffd180' },
-          { x: -5.8, h: 9.5, w: 2.8, c: '#151c32', win: '#8ecae6' },
-          { x: -1.6, h: 6.8, w: 3.1, c: '#1a233d', win: '#ffe0a8' },
-          { x: 2.8, h: 10.2, w: 2.9, c: '#141b30', win: '#ff9e80' },
-          { x: 7.2, h: 8.0, w: 2.8, c: '#19223a', win: '#ffd180' },
-        ].map((b, i) => (
-          <group key={i} position={[b.x, b.h / 2 - 0.6, -8.5 - (i % 2) * 2]}>
-            <mesh>
-              <boxGeometry args={[b.w, b.h, 2.2]} />
-              <primitive object={mat(b.c)} attach="material" />
-            </mesh>
-            {[0.25, 0.0, -0.25].map((ry) => (
-              <mesh key={ry} position={[0, b.h * ry, 1.12]}>
-                <planeGeometry args={[b.w * 0.65, 0.28]} />
-                <meshBasicMaterial color={b.win} toneMapped={false} />
-              </mesh>
-            ))}
-          </group>
-        ))}
-      </group>
-      {/* 室内左墙复古圆挂钟 */}
-      <group position={[-6.05, 2.75, 1.2]} rotation={[0, Math.PI / 2, 0]}>
-        <mesh>
-          <cylinderGeometry args={[0.34, 0.34, 0.06, 20]} />
-          <primitive object={mat('#5c3c29')} attach="material" />
-        </mesh>
-        <mesh position={[0, 0, 0.035]}>
-          <circleGeometry args={[0.28, 20]} />
-          <primitive object={mat('#fff6e5')} attach="material" />
-        </mesh>
-        <mesh position={[0, 0.06, 0.04]}>
-          <boxGeometry args={[0.02, 0.14, 0.01]} />
-          <primitive object={mat('#2c1f18')} attach="material" />
-        </mesh>
-        <mesh position={[0.06, 0, 0.04]} rotation={[0, 0, Math.PI / 2]}>
-          <boxGeometry args={[0.02, 0.12, 0.01]} />
-          <primitive object={mat('#2c1f18')} attach="material" />
-        </mesh>
-      </group>
+      <WindowCurtains width={15.0} z={-5.22} color="#4d3b32" />
+      <LiveWallClock position={[-7.62, 3.45, 1.2]} />
+
+      {/* 窗外电影级雨夜都市街景实景环幕 + 3D 立体飘落细雨 */}
+      <VistaPanorama src="/vistas/rainy_cafe.jpg" />
       <RainParticles />
     </group>
   );

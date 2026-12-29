@@ -14,13 +14,16 @@ const OVERVIEW_TARGET: [number, number, number] = [-0.4, 1.0, 0.8];
 /** 窗景沉浸视角（靠近落地窗，以人眼平视高度直面窗外 3D 远景、天际线与雪林） */
 const VISTA_VIEWS: Partial<Record<string, { pos: [number, number, number]; target: [number, number, number] }>> = {
   manhattan_park: { pos: [-2.15, 1.88, -3.15], target: [0.25, 0.85, -36] },
-  nyc_winter: { pos: [-0.25, 2.15, -3.15], target: [0.35, 6.2, -40] },
+  nyc_winter: { pos: [0.0, 2.35, -3.15], target: [0.0, 3.05, -21.7] },
   snow_chalet: { pos: [0.35, 2.35, -3.1], target: [-0.9, 2.15, -20] },
   space_pod: { pos: [0.0, 2.1, -2.5], target: [0.5, 2.6, -24] },
   sakura_rooftop: { pos: [0.0, 2.3, -2.6], target: [0.0, 2.6, -22] },
   harbor_cafe: { pos: [-0.8, 2.15, -2.8], target: [1.5, 1.6, -18] },
   forest_lib: { pos: [0.0, 2.2, -2.8], target: [0.0, 2.0, -18] },
   coastal_train: { pos: [0.0, 2.15, -0.5], target: [0.0, 1.5, -18] },
+  jiangnan_teahouse: { pos: [0.0, 2.3, -3.15], target: [0.0, 1.35, -22] },
+  shanghai_bund: { pos: [0.0, 2.35, -3.15], target: [0.8, 5.6, -44] },
+  beijing_siheyuan: { pos: [0.0, 2.35, -3.15], target: [0.0, 3.2, -26] },
 };
 
 /**

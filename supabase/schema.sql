@@ -16,7 +16,8 @@ create table if not exists profiles (
     'deskProp:coffee', 'deskProp:orange_cat',
     'theme:rainy_cafe', 'theme:night_study', 'theme:coastal_train',
     'theme:forest_lib', 'theme:sakura_rooftop', 'theme:space_pod',
-    'theme:snow_chalet', 'theme:harbor_cafe', 'theme:manhattan_park', 'theme:nyc_winter'
+    'theme:snow_chalet', 'theme:harbor_cafe', 'theme:manhattan_park', 'theme:nyc_winter',
+    'theme:jiangnan_teahouse', 'theme:shanghai_bund', 'theme:beijing_siheyuan'
   ],
   pet_bond integer not null default 10,
   pet_name text not null default '小橘',

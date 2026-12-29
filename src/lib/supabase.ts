@@ -1,8 +1,8 @@
 'use client';
 /**
- * 实时联机适配层
- * - 若配置了 NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY：使用 Supabase Realtime Presence + Broadcast，真实跨设备同步
- * - 否则降级为 BroadcastChannel：同一浏览器多标签页之间实时联机（便于本地演示），并配合 Mock Bot
+ * 实时联机适配层（跨设备真联网）
+ * - 优先：若配置了 NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY → 使用 Supabase Realtime Presence + Broadcast（多实例全局同步）
+ * - 默认（零配置开箱即用）：使用内置 Next.js 服务端实时联机枢纽（SSE 实时推送 + REST 心跳保底），支持不同手机、电脑跨设备实时看到彼此与互送咖啡/加油！
  */
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { ReactionEvent, RoomOccupant } from '@/types';
@@ -13,7 +13,7 @@ export interface RealtimeHandlers {
 }
 
 export interface RealtimeAdapter {
-  kind: 'supabase' | 'local';
+  kind: 'supabase' | 'server' | 'local';
   track: (self: RoomOccupant) => void;
   send: (ev: ReactionEvent) => void;
   disconnect: () => void;
@@ -31,7 +31,142 @@ export function getSupabase() {
 
 export function connectRoom(roomId: string, selfId: string, h: RealtimeHandlers): RealtimeAdapter {
   const sb = getSupabase();
-  return sb ? connectSupabase(sb, roomId, selfId, h) : connectLocal(roomId, selfId, h);
+  if (sb) return connectSupabase(sb, roomId, selfId, h);
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    return connectServer(roomId, selfId, h);
+  }
+  return connectLocal(roomId, selfId, h);
+}
+
+function connectServer(roomId: string, selfId: string, h: RealtimeHandlers): RealtimeAdapter {
+  const safeRoom = encodeURIComponent(roomId || 'public');
+  const streamUrl = `/api/rooms/${safeRoom}/stream?userId=${encodeURIComponent(selfId)}`;
+  const syncUrl = `/api/rooms/${safeRoom}/sync`;
+  const reactionUrl = `/api/rooms/${safeRoom}/reaction`;
+
+  let latest: RoomOccupant | null = null;
+  let lastSentJson = '';
+  let debounceTimer: number | null = null;
+  let closed = false;
+  let es: EventSource | null = null;
+  let reconnectTimer: number | null = null;
+
+  const filterRemote = (all: Record<string, RoomOccupant>) => {
+    const out: Record<string, RoomOccupant> = {};
+    Object.values(all).forEach((o) => {
+      if (o && o.userId && o.userId !== selfId) {
+        out[o.userId] = { ...o, isBot: false };
+      }
+    });
+    return out;
+  };
+
+  const pushState = async (force = false) => {
+    if (closed || !latest) return;
+    const serialized = JSON.stringify(latest);
+    if (!force && serialized === lastSentJson) return;
+    lastSentJson = serialized;
+    try {
+      const res = await fetch(syncUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'upsert', occupant: latest }),
+        keepalive: true,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { occupants?: Record<string, RoomOccupant> };
+        if (data.occupants && !closed) {
+          h.onSync(filterRemote(data.occupants));
+        }
+      }
+    } catch {
+      // 网络抖动时由下次心跳自动重试
+    }
+  };
+
+  const openStream = () => {
+    if (closed || typeof EventSource === 'undefined') return;
+    try {
+      es?.close();
+      es = new EventSource(streamUrl);
+      es.onmessage = (e) => {
+        if (closed) return;
+        try {
+          const msg = JSON.parse(e.data) as
+            | { type: 'sync'; occupants: Record<string, RoomOccupant> }
+            | { type: 'reaction'; event: ReactionEvent };
+          if (msg.type === 'sync' && msg.occupants) {
+            h.onSync(filterRemote(msg.occupants));
+          } else if (msg.type === 'reaction' && msg.event && msg.event.fromId !== selfId) {
+            h.onReaction(msg.event);
+          }
+        } catch {
+          // ignore malformed event
+        }
+      };
+      es.onerror = () => {
+        if (closed) return;
+        es?.close();
+        es = null;
+        if (reconnectTimer) window.clearTimeout(reconnectTimer);
+        reconnectTimer = window.setTimeout(openStream, 3000);
+      };
+    } catch {
+      // fallback to heartbeat polling automatically
+    }
+  };
+
+  openStream();
+
+  // 每 8 秒保活心跳 + 双向快照兜底（确保即使代理缓存 SSE 也能实时看见彼此）
+  const heartbeat = window.setInterval(() => {
+    void pushState(true);
+  }, 8000);
+
+  const sendLeave = () => {
+    const payload = JSON.stringify({ action: 'leave', userId: selfId });
+    try {
+      if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+        const blob = new Blob([payload], { type: 'application/json' });
+        navigator.sendBeacon(syncUrl, blob);
+        return;
+      }
+      void fetch(syncUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true });
+    } catch {
+      // ignore
+    }
+  };
+
+  window.addEventListener('pagehide', sendLeave);
+  window.addEventListener('beforeunload', sendLeave);
+
+  return {
+    kind: 'server',
+    track: (self) => {
+      latest = self;
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        void pushState(false);
+      }, 180);
+    },
+    send: (ev) => {
+      void fetch(reactionUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event: ev }),
+      }).catch(() => undefined);
+    },
+    disconnect: () => {
+      closed = true;
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      window.clearInterval(heartbeat);
+      window.removeEventListener('pagehide', sendLeave);
+      window.removeEventListener('beforeunload', sendLeave);
+      es?.close();
+      sendLeave();
+    },
+  };
 }
 
 function connectSupabase(sb: SupabaseClient, roomId: string, selfId: string, h: RealtimeHandlers): RealtimeAdapter {

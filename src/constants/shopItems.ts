@@ -75,6 +75,9 @@ export const SHOP_ITEMS: ShopItem[] = [
   { id: 'theme:harbor_cafe', category: 'theme', value: 'harbor_cafe', name: '港口灯塔咖啡馆', emoji: '⚓', price: 0 },
   { id: 'theme:manhattan_park', category: 'theme', value: 'manhattan_park', name: '曼哈顿中央公园雨夜', emoji: '🌃', price: 0 },
   { id: 'theme:nyc_winter', category: 'theme', value: 'nyc_winter', name: '纽约第五大道雪夜', emoji: '🎄', price: 0 },
+  { id: 'theme:jiangnan_teahouse', category: 'theme', value: 'jiangnan_teahouse', name: '江南烟雨茶舍', emoji: '🏮', price: 0 },
+  { id: 'theme:shanghai_bund', category: 'theme', value: 'shanghai_bund', name: '上海外滩陆家嘴', emoji: '🌆', price: 0 },
+  { id: 'theme:beijing_siheyuan', category: 'theme', value: 'beijing_siheyuan', name: '故宫秋韵红墙书院', emoji: '🍂', price: 0 },
 ];
 
 export const OUTFIT_PRESETS: OutfitPreset[] = [
@@ -125,6 +128,9 @@ export const DEFAULT_UNLOCKED = [
   'theme:harbor_cafe',
   'theme:manhattan_park',
   'theme:nyc_winter',
+  'theme:jiangnan_teahouse',
+  'theme:shanghai_bund',
+  'theme:beijing_siheyuan',
 ];
 
 export const itemId = (category: ShopCategory, value: string) => `${category}:${value}`;
@@ -160,6 +166,9 @@ export const THEME_NAMES: Record<ThemeId, string> = {
   harbor_cafe: '港口灯塔咖啡馆',
   manhattan_park: '曼哈顿中央公园雨夜',
   nyc_winter: '纽约第五大道雪夜',
+  jiangnan_teahouse: '江南烟雨茶舍',
+  shanghai_bund: '上海外滩陆家嘴',
+  beijing_siheyuan: '故宫秋韵红墙书院',
 };
 
 export const STATUS_TAGS = ['写代码', '考研', '看书', '写论文', '备考', '画画', '背单词', '工作中', '摸鱼恢复中'];

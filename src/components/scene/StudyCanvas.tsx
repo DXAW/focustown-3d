@@ -13,9 +13,18 @@ import { SeatSlot } from './SeatSlot';
 import { FriendTether } from './FriendTether';
 import { SkyDome } from './SkyDome';
 import { CelebrationBurst } from './CelebrationBurst';
-import type { LightingMood } from '@/types';
+import { AmbientDustMotes, StickyNoteBoard3D } from './RoomDecor';
+import type { LightingMood, ThemeId } from '@/types';
 
-// 10 套 3D 场景全部按需懒加载分包，显著减小首屏 JS 体积，提升商用首访与移动端打开速度
+function resolveBoardPos(theme: ThemeId): [number, number, number] {
+  if (theme === 'rainy_cafe') return [-7.62, 2.25, 1.2];
+  if (theme === 'coastal_train') return [-6.22, 1.95, 1.55];
+  if (theme === 'harbor_cafe' || theme === 'forest_lib' || theme === 'space_pod') return [-6.02, 2.15, 1.35];
+  if (theme === 'sakura_rooftop') return [-5.92, 2.05, 1.2];
+  return [-8.22, 2.22, 1.72];
+}
+
+// 13 套 3D 场景全部按需懒加载分包，显著减小首屏 JS 体积，提升商用首访与移动端打开速度
 const RainyCafeRoom = lazy(() => import('./themes/RainyCafeRoom').then((m) => ({ default: m.RainyCafeRoom })));
 const NightStudyRoom = lazy(() => import('./themes/NightStudyRoom').then((m) => ({ default: m.NightStudyRoom })));
 const CoastalTrainRoom = lazy(() => import('./themes/CoastalTrainRoom').then((m) => ({ default: m.CoastalTrainRoom })));
@@ -26,6 +35,9 @@ const SnowChaletRoom = lazy(() => import('./themes/SnowChaletRoom').then((m) => 
 const HarborCafeRoom = lazy(() => import('./themes/HarborCafeRoom').then((m) => ({ default: m.HarborCafeRoom })));
 const ManhattanParkRoom = lazy(() => import('./themes/ManhattanParkRoom').then((m) => ({ default: m.ManhattanParkRoom })));
 const NycWinterRoom = lazy(() => import('./themes/NycWinterRoom').then((m) => ({ default: m.NycWinterRoom })));
+const JiangnanTeahouseRoom = lazy(() => import('./themes/JiangnanTeahouseRoom').then((m) => ({ default: m.JiangnanTeahouseRoom })));
+const ShanghaiBundRoom = lazy(() => import('./themes/ShanghaiBundRoom').then((m) => ({ default: m.ShanghaiBundRoom })));
+const BeijingSiheyuanRoom = lazy(() => import('./themes/BeijingSiheyuanRoom').then((m) => ({ default: m.BeijingSiheyuanRoom })));
 
 function resolveMoodLight(mood: LightingMood) {
   if (mood === 'dusk') return { color: '#ff9671', ground: '#2e1d36', intensity: 0.65 };
@@ -42,10 +54,12 @@ function resolveMoodLight(mood: LightingMood) {
 
 export function StudyCanvas() {
   const theme = useRoomStore((s) => s.theme);
+  const mySeat = useRoomStore((s) => s.mySeat);
   const lightingMood = useRoomStore((s) => s.lightingMood);
   const cameraMode = useRoomStore((s) => s.cameraMode);
   const quality = useUserStore((s) => s.settings.quality ?? 'cinema');
   const selfId = useUserStore((s) => s.userId);
+  const stickyNotes = useUserStore((s) => s.stickyNotes ?? []);
   const occupants = useSeatedOccupants();
   const seats = SEATS[theme].length ? SEATS[theme] : SEATS.rainy_cafe;
 
@@ -57,6 +71,15 @@ export function StudyCanvas() {
   useEffect(() => {
     setIsMobile(window.innerWidth < 768);
   }, []);
+
+  // 若在沙发位（8/9）切换至不含沙发座的场景，自动落回空书桌座
+  useEffect(() => {
+    if (mySeat !== null && mySeat >= seats.length) {
+      const taken = new Set(occupants.filter((o) => o.userId !== selfId).map((o) => o.seatIndex));
+      const free = seats.findIndex((_, i) => !taken.has(i));
+      useRoomStore.getState().sitAt(free >= 0 ? free : 0);
+    }
+  }, [theme, mySeat, seats, occupants, selfId]);
 
   useEffect(() => {
     if (prevTheme.current !== theme) {
@@ -102,7 +125,7 @@ export function StudyCanvas() {
           toneMappingExposure: 1.08,
           preserveDrawingBuffer: true,
         }}
-        camera={{ fov: 42, near: 0.1, far: 260, position: [10, 9, 10] }}
+        camera={{ fov: 42, near: 0.1, far: 260, position: [12.4, 9.8, 12.8] }}
         onPointerMissed={() => useRoomStore.getState().openMenu(null)}
       >
         <SkyDome theme={theme} />
@@ -135,6 +158,12 @@ export function StudyCanvas() {
             <ManhattanParkRoom />
           ) : theme === 'nyc_winter' ? (
             <NycWinterRoom />
+          ) : theme === 'jiangnan_teahouse' ? (
+            <JiangnanTeahouseRoom />
+          ) : theme === 'shanghai_bund' ? (
+            <ShanghaiBundRoom />
+          ) : theme === 'beijing_siheyuan' ? (
+            <BeijingSiheyuanRoom />
           ) : (
             <RainyCafeRoom />
           )}
@@ -161,12 +190,14 @@ export function StudyCanvas() {
           );
         })}
         <FriendTether occupants={occupants} seats={seats} />
+        <StickyNoteBoard3D position={resolveBoardPos(theme)} notes={stickyNotes} />
         <CelebrationBurst />
+        {effectiveQuality !== 'low' && <AmbientDustMotes />}
 
         {effectiveQuality === 'cinema' && (
           <EffectComposer multisampling={0}>
-            <Bloom mipmapBlur luminanceThreshold={1.08} intensity={0.62} radius={0.72} />
-            <Vignette eskil={false} offset={0.25} darkness={0.34} />
+            <Bloom mipmapBlur luminanceThreshold={1.12} intensity={0.54} radius={0.75} />
+            <Vignette eskil={false} offset={0.26} darkness={0.32} />
           </EffectComposer>
         )}
       </Canvas>

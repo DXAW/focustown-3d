@@ -1,12 +1,13 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Play, Pause, Square, SkipForward, ChevronDown, ChevronUp, BookOpen, Timer, Clock, Sparkles } from 'lucide-react';
+import { Play, Pause, Square, SkipForward, ChevronDown, ChevronUp, BookOpen, Timer, Clock, Sparkles, PictureInPicture2 } from 'lucide-react';
 import { useTimerStore, PRESETS } from '@/stores/useTimerStore';
 import { useUserStore } from '@/stores/useUserStore';
 import { useRoomStore } from '@/stores/useRoomStore';
 import { STATUS_TAGS } from '@/constants/shopItems';
 import { formatClock } from '@/lib/utils';
+import { toggleDocumentPiP } from '@/lib/pipController';
 import type { TimerMode } from '@/types';
 
 export function TimerDock() {
@@ -46,15 +47,35 @@ export function TimerDock() {
 
   const isRunning = timer.phase !== 'idle';
   const activeBooks = books.filter((b) => b.status === 'reading');
+  const totalPhaseMs =
+    timer.phase === 'break'
+      ? (timer.demo ? 3000 : timer.breakMin * 60000)
+      : (timer.demo ? 5000 : timer.focusMin * 60000);
+  const progressPct =
+    isRunning && timer.mode !== 'stopwatch' && totalPhaseMs > 0
+      ? Math.max(0, Math.min(100, ((totalPhaseMs - displayMs) / totalPhaseMs) * 100))
+      : 0;
 
   return (
     <motion.aside
       initial={{ opacity: 0, y: 18 }}
       animate={{ opacity: 1, y: 0 }}
-      className="pointer-events-auto fixed bottom-[76px] left-3 right-3 z-30 md:bottom-5 md:left-5 md:right-auto md:w-[320px]"
+      className="pointer-events-auto fixed bottom-[76px] left-3 right-3 z-30 md:bottom-5 md:left-5 md:right-auto md:w-[328px]"
     >
-      <div className="glass-panel rounded-2xl p-3.5 text-cream-50">
-        {/* 顶部：模式状态 + 折叠 */}
+      <div className="glass-panel relative overflow-hidden rounded-2xl p-3.5 text-cream-50">
+        {isRunning && timer.mode !== 'stopwatch' && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-white/10">
+            <div
+              className={`h-full transition-all duration-300 ${
+                timer.phase === 'break'
+                  ? 'bg-gradient-to-r from-amber-300 to-orange-400'
+                  : 'bg-gradient-to-r from-emerald-300 to-amber-300'
+              }`}
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        )}
+        {/* 顶部：模式状态 + 悬浮小窗 + 折叠 */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-medium text-cream-200/90">
             <span
@@ -80,7 +101,7 @@ export function TimerDock() {
                     : '准备开始专注'}
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {!isRunning && (
               <button
                 onClick={() => timer.setDemo(!timer.demo)}
@@ -93,6 +114,25 @@ export function TimerDock() {
                 5s演示
               </button>
             )}
+            <button
+              id="btn-pip-float"
+              onClick={async () => {
+                const res = await toggleDocumentPiP();
+                const room = useRoomStore.getState();
+                if (res === 'opened') {
+                  room.setMiniPiPOpen(false);
+                  room.toast('已弹出桌面置顶悬浮小窗，切去写代码/看论文也一直陪你 🪟', '🪟');
+                } else if (res === 'closed') {
+                  room.toast('已收起置顶悬浮小窗', '🪟');
+                } else {
+                  room.setMiniPiPOpen(!room.miniPiPOpen);
+                }
+              }}
+              title="弹出置顶画中画悬浮窗（跨软件置顶看番茄钟与切歌）"
+              className="hidden rounded-lg p-1 text-cream-200/80 transition hover:bg-white/12 hover:text-amber-200 md:inline-flex"
+            >
+              <PictureInPicture2 className="h-3.5 w-3.5" />
+            </button>
             <button
               onClick={() => setCollapsed((c) => !c)}
               aria-label="折叠计时器"

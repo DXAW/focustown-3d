@@ -41,12 +41,17 @@ export function SeatSlot({ index, seat, occupant, isSelf }: SeatSlotProps) {
     }
   });
 
+  const isSofa = seat.chair === 'sofa';
+
   const onSit = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (occupant) return;
     useRoomStore.getState().sitAt(index);
     useRoomStore.getState().openMenu(null);
     playChime('pop');
+    if (isSofa) {
+      useRoomStore.getState().toast('坐进柔软沙发啦，窝在壁炉旁悠闲专注 🛋️', '🛋️');
+    }
   };
 
   return (
@@ -54,7 +59,7 @@ export function SeatSlot({ index, seat, occupant, isSelf }: SeatSlotProps) {
       <Chair kind={seat.chair} />
       {occupant ? (
         <>
-          <Avatar3D occupant={occupant} isSelf={isSelf} />
+          <Avatar3D occupant={occupant} isSelf={isSelf} isSofa={isSofa} />
           {/* 专注时桌面上亮起暖光点光源 */}
           {occupant.focusState === 'focusing' && (
             <pointLight position={[0.25, 1.15, 0.45]} color="#ffcb7d" intensity={1.8} distance={3.2} decay={2} />
@@ -62,7 +67,7 @@ export function SeatSlot({ index, seat, occupant, isSelf }: SeatSlotProps) {
         </>
       ) : (
         <group
-          position={[0, 0.025, 0]}
+          position={[0, isSofa ? 0.535 : 0.025, 0]}
           onClick={onSit}
           onPointerOver={(e) => {
             e.stopPropagation();
@@ -71,12 +76,12 @@ export function SeatSlot({ index, seat, occupant, isSelf }: SeatSlotProps) {
           onPointerOut={() => setHovered(false)}
         >
           <mesh ref={ringRef} rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[0.32, 0.4, 32]} />
-            <meshBasicMaterial color={hovered ? '#ffe29a' : '#ffcf7d'} transparent opacity={0.4} toneMapped={false} />
+            <ringGeometry args={isSofa ? [0.21, 0.28, 32] : [0.32, 0.4, 32]} />
+            <meshBasicMaterial color={hovered ? '#ffe8a8' : '#ffcf7d'} transparent opacity={isSofa ? 0.58 : 0.4} toneMapped={false} />
           </mesh>
           <mesh ref={innerRef} rotation={[-Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[0.32, 24]} />
-            <meshBasicMaterial color="#ffe29a" transparent opacity={0.1} toneMapped={false} />
+            <circleGeometry args={isSofa ? [0.21, 24] : [0.32, 24]} />
+            <meshBasicMaterial color="#ffe29a" transparent opacity={isSofa ? 0.16 : 0.1} toneMapped={false} />
           </mesh>
         </group>
       )}
@@ -85,6 +90,7 @@ export function SeatSlot({ index, seat, occupant, isSelf }: SeatSlotProps) {
 }
 
 function Chair({ kind }: { kind: SeatDef['chair'] }) {
+  if (kind === 'sofa') return null;
   if (kind === 'stool') {
     return (
       <group>

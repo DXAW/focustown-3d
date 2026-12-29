@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -18,12 +18,20 @@ import {
   Link2,
   Trophy,
   Gift,
+  CalendarCheck2,
+  LogOut,
+  Database,
+  Sparkles,
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts';
 import { useRoomStore } from '@/stores/useRoomStore';
 import { useUserStore } from '@/stores/useUserStore';
+import { useTimerStore } from '@/stores/useTimerStore';
+import { THEME_NAMES } from '@/constants/shopItems';
+import { isCloudAuthEnabled, signOutAccount } from '@/lib/auth';
 import { dayKey, formatMinutes, genRoomCode } from '@/lib/utils';
 import { playChime } from '@/lib/audioEngine';
+import type { ThemeId } from '@/types';
 
 const PIE_COLORS = ['#ffb35c', '#9cc5a1', '#8fb8de', '#f3a6a0', '#b9a3d6', '#ffd166'];
 const BOOK_COLORS = ['#e0a458', '#d97757', '#7aa885', '#6e9bc5', '#b5838d', '#8d7b68'];
@@ -95,25 +103,62 @@ export function StatsModal() {
 function StatsTab() {
   const sessions = useUserStore((s) => s.sessions);
   const totalBeans = useUserStore((s) => s.totalBeansEarned);
-  const [range, setRange] = useState<'week' | 'month'>('week');
+  const checkInDates = useUserStore((s) => s.checkInDates ?? []);
+  const lastCheckInDate = useUserStore((s) => s.lastCheckInDate);
+  const journalEntries = useUserStore((s) => s.journalEntries ?? {});
+  const saveJournalEntry = useUserStore((s) => s.saveJournalEntry);
 
-  const { todayMin, streak, barData, pieData, heatmap } = useMemo(() => {
+  const [range, setRange] = useState<'week' | 'month'>('week');
+  const [heatSpan, setHeatSpan] = useState<'quarter' | 'year'>('year');
+  const todayStr = dayKey(new Date());
+  const [selectedDay, setSelectedDay] = useState(todayStr);
+  const [journalMood, setJournalMood] = useState(journalEntries[todayStr]?.mood || '☕');
+  const [journalText, setJournalText] = useState(journalEntries[todayStr]?.note || '');
+  const heatmapScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = heatmapScrollRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [heatSpan, sessions.length, checkInDates.length, lastCheckInDate]);
+
+  const selectHeatDay = (date: string) => {
+    setSelectedDay(date);
+    setJournalMood(journalEntries[date]?.mood || '☕');
+    setJournalText(journalEntries[date]?.note || '');
+  };
+
+  const {
+    todayMin,
+    totalAllMin,
+    totalCheckIns,
+    streak,
+    barData,
+    pieData,
+    heatmap,
+    yearTotalMin,
+    activeDaysCount,
+  } = useMemo(() => {
     const now = new Date();
     const today = dayKey(now);
     const byDay = new Map<string, number>();
     const byTag = new Map<string, number>();
+    const checkInSet = new Set<string>(checkInDates);
+    if (lastCheckInDate) checkInSet.add(lastCheckInDate);
 
+    let allMin = 0;
     sessions.forEach((s) => {
       const k = dayKey(new Date(s.completedAt));
       byDay.set(k, (byDay.get(k) ?? 0) + s.durationMinutes);
       byTag.set(s.statusTag, (byTag.get(s.statusTag) ?? 0) + s.durationMinutes);
+      allMin += s.durationMinutes;
     });
 
-    // 连续打卡天数
+    // 连续打卡天数（完成专注或每日签到均计入连续打卡！）
+    const isDayActive = (k: string) => (byDay.get(k) ?? 0) > 0 || checkInSet.has(k);
     let st = 0;
     const cursor = new Date(now);
-    if (!byDay.has(today)) cursor.setDate(cursor.getDate() - 1);
-    while (byDay.has(dayKey(cursor))) {
+    if (!isDayActive(today)) cursor.setDate(cursor.getDate() - 1);
+    while (isDayActive(dayKey(cursor))) {
       st++;
       cursor.setDate(cursor.getDate() - 1);
     }
@@ -131,39 +176,96 @@ function StatsTab() {
 
     const pie = Array.from(byTag.entries()).map(([name, value]) => ({ name, value }));
 
-    // 91 天（13周）GitHub 风格专注热力图
-    const heatmap: { date: string; minutes: number }[] = [];
-    for (let i = 90; i >= 0; i--) {
+    // 91 天 / 全年 364 天（52周）GitHub 风格专注热力图
+    const spanDays = heatSpan === 'year' ? 363 : 90;
+    const heatmap: { date: string; minutes: number; checkedIn: boolean; hasJournal: boolean }[] = [];
+    let yTotal = 0;
+    let yActive = 0;
+    for (let i = spanDays; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(now.getDate() - i);
       const k = dayKey(d);
-      heatmap.push({ date: k, minutes: byDay.get(k) ?? 0 });
+      const mins = byDay.get(k) ?? 0;
+      const checked = checkInSet.has(k);
+      if (mins > 0 || checked) {
+        yTotal += mins;
+        yActive++;
+      }
+      heatmap.push({ date: k, minutes: mins, checkedIn: checked, hasJournal: !!journalEntries[k]?.note });
     }
-    return { todayMin: byDay.get(today) ?? 0, streak: st, barData: bars, pieData: pie, heatmap };
-  }, [sessions, range]);
+    return {
+      todayMin: byDay.get(today) ?? 0,
+      totalAllMin: allMin,
+      totalCheckIns: checkInSet.size,
+      streak: st,
+      barData: bars,
+      pieData: pie,
+      heatmap,
+      yearTotalMin: yTotal,
+      activeDaysCount: yActive,
+    };
+  }, [sessions, range, heatSpan, journalEntries, checkInDates, lastCheckInDate]);
+
+  const selectedDayInfo = heatmap.find((c) => c.date === selectedDay);
+  const selectedDayMin = selectedDayInfo?.minutes ?? 0;
+  const recentJournals = Object.entries(journalEntries)
+    .filter(([, v]) => v.note)
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .slice(0, 4);
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-2.5">
+      {/* 6 项累计总览数据卡（含今日/累计时长、连续打卡、累计签到、完成轮次、累计咖啡豆） */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
         <StatCard icon={<Clock className="h-4 w-4 text-amber-300" />} label="今日专注" value={formatMinutes(todayMin)} />
+        <StatCard icon={<BarChart3 className="h-4 w-4 text-sky-300" />} label="累计总专注" value={formatMinutes(totalAllMin)} />
         <StatCard icon={<Flame className="h-4 w-4 text-orange-300" />} label="连续打卡" value={`${streak} 天`} />
+        <StatCard icon={<CalendarCheck2 className="h-4 w-4 text-emerald-300" />} label="累计签到" value={`${totalCheckIns} 天`} />
+        <StatCard icon={<Trophy className="h-4 w-4 text-violet-300" />} label="专注轮次" value={`${sessions.length} 轮`} />
         <StatCard icon={<Coffee className="h-4 w-4 text-amber-200" />} label="累计咖啡豆" value={`${totalBeans}`} />
       </div>
 
-      {/* 91 天专注热力图 */}
+      {/* 年度 365 天 / 近 90 天 GitHub 风格专注热力图（签到与专注均会点亮热力格，点击任意日期可写手账） */}
       <div className="rounded-xl bg-black/25 p-3.5">
-        <div className="mb-2 flex items-center justify-between text-xs">
-          <span className="font-semibold text-cream-100">近 90 天专注热力图</span>
-          <div className="flex items-center gap-1 text-[10px] text-cream-200/60">
-            <span>少</span>
-            <span className="h-2.5 w-2.5 rounded-sm bg-white/10" />
-            <span className="h-2.5 w-2.5 rounded-sm bg-amber-300/35" />
-            <span className="h-2.5 w-2.5 rounded-sm bg-amber-400/65" />
-            <span className="h-2.5 w-2.5 rounded-sm bg-amber-400" />
-            <span>多</span>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-cream-100">
+              {heatSpan === 'year' ? '年度 365 天专注热力图' : '近 90 天专注热力图'}
+            </span>
+            <span className="text-[10px] text-amber-200/80">
+              活跃 {activeDaysCount} 天 · 累计 {formatMinutes(yearTotalMin)}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex gap-1">
+              {(
+                [
+                  ['quarter', '90天'],
+                  ['year', '全年'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  onClick={() => setHeatSpan(id)}
+                  className={`rounded-md px-2 py-0.5 text-[10px] transition ${
+                    heatSpan === id ? 'bg-amber-400/25 text-amber-200' : 'text-cream-200/65 hover:bg-white/10'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="hidden items-center gap-1 text-[10px] text-cream-200/60 sm:flex">
+              <span>少</span>
+              <span className="h-2.5 w-2.5 rounded-sm bg-white/10" />
+              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-400/55" title="已签到" />
+              <span className="h-2.5 w-2.5 rounded-sm bg-amber-300/45" />
+              <span className="h-2.5 w-2.5 rounded-sm bg-amber-400" />
+              <span>多</span>
+            </div>
           </div>
         </div>
-        <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
+        <div ref={heatmapScrollRef} className="grid grid-flow-col grid-rows-7 gap-[3px] overflow-x-auto pb-1.5">
           {heatmap.map((cell) => {
             const cls =
               cell.minutes >= 90
@@ -171,10 +273,81 @@ function StatsTab() {
                 : cell.minutes >= 45
                   ? 'bg-amber-400/70'
                   : cell.minutes > 0
-                    ? 'bg-amber-300/35'
-                    : 'bg-white/10';
-            return <div key={cell.date} title={`${cell.date}：${cell.minutes} 分钟`} className={`h-3 w-3 rounded-[3px] ${cls}`} />;
+                    ? 'bg-amber-300/45'
+                    : cell.checkedIn
+                      ? 'bg-emerald-400/55'
+                      : 'bg-white/10';
+            const isSel = cell.date === selectedDay;
+            return (
+              <button
+                key={cell.date}
+                onClick={() => selectHeatDay(cell.date)}
+                title={`${cell.date}：专注 ${cell.minutes} 分钟${cell.checkedIn ? ' · 已签到' : ''}${cell.hasJournal ? ' · 已写手账' : ''}`}
+                className={`relative h-[10px] w-[10px] rounded-[2px] hover:brightness-125 ${cls} ${
+                  isSel ? 'ring-1 ring-white' : ''
+                }`}
+              >
+                {cell.hasJournal && <span className="absolute right-0 top-0 h-1 w-1 rounded-full bg-emerald-300" />}
+              </button>
+            );
           })}
+        </div>
+
+        {/* 每日专注手账（Focus Journal） */}
+        <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.04] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-amber-100">
+              📔 专注手账 · {selectedDay}（当日专注 {selectedDayMin} 分钟）
+            </span>
+            <div className="flex items-center gap-1">
+              {['☕', '✨', '🔥', '🌿', '🌧️', '🎯'].map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setJournalMood(m)}
+                  className={`rounded-md px-1.5 py-0.5 text-xs transition ${
+                    journalMood === m ? 'bg-amber-400/30 ring-1 ring-amber-300/60' : 'hover:bg-white/10'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mt-2 flex gap-2">
+            <input
+              type="text"
+              maxLength={140}
+              value={journalText}
+              onChange={(e) => setJournalText(e.target.value)}
+              placeholder="记录今天学到了什么、完成了哪件事，或给明天留一句温柔的话..."
+              className="flex-1 rounded-xl bg-black/30 px-3 py-1.5 text-xs text-cream-50 placeholder:text-cream-200/45 outline-none ring-1 ring-white/10 focus:ring-amber-300/60"
+            />
+            <button
+              onClick={() => {
+                saveJournalEntry(selectedDay, journalMood, journalText);
+                playChime('pop');
+                useRoomStore.getState().toast(`已保存 ${selectedDay} 的专注手账 📔`, '📔');
+              }}
+              className="shrink-0 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-night-900 hover:bg-amber-300"
+            >
+              保存手账
+            </button>
+          </div>
+          {recentJournals.length > 0 && (
+            <div className="mt-2.5 space-y-1 border-t border-white/10 pt-2">
+              {recentJournals.map(([dt, entry]) => (
+                <button
+                  key={dt}
+                  onClick={() => selectHeatDay(dt)}
+                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[11px] text-cream-200/80 hover:bg-white/8"
+                >
+                  <span className="shrink-0 font-mono text-[10px] text-amber-200/80">{dt}</span>
+                  <span>{entry.mood}</span>
+                  <span className="truncate">{entry.note}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -238,6 +411,63 @@ function StatsTab() {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* 近期专注记录明细 */}
+      <div className="rounded-xl bg-black/25 p-3.5">
+        <div className="mb-2 flex items-center justify-between text-xs">
+          <span className="font-semibold text-cream-100">近期专注记录明细</span>
+          <span className="text-[11px] text-cream-200/60">共 {sessions.length} 条记录</span>
+        </div>
+        {sessions.length === 0 ? (
+          <div className="flex flex-col items-center gap-2.5 py-4 text-center text-xs text-cream-200/65">
+            <span>还没有已结算的专注记录（点击「开始」完成 1 轮番茄钟或签到即可实时累计数据）</span>
+            <button
+              onClick={() => {
+                const room = useRoomStore.getState();
+                room.setPanel(null);
+                if (room.mySeat === null) room.sitAt(4);
+                const t = useTimerStore.getState();
+                t.setDemo(true);
+                t.start();
+                room.toast('已开启 5 秒演示专注，倒计时结束即可看到小票与累计数据更新 ✨', '⏱️');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-night-900 hover:bg-amber-300"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              立即 5 秒试跑一轮，生成首条专注数据
+            </button>
+          </div>
+        ) : (
+          <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5 text-xs">
+            {[...sessions]
+              .reverse()
+              .slice(0, 12)
+              .map((s) => (
+                <div key={s.id} className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2.5 py-1.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                        {s.statusTag}
+                      </span>
+                      <span className="truncate font-medium text-cream-50">
+                        {s.taskNote || THEME_NAMES[s.roomTheme as ThemeId] || s.roomTheme}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-cream-200/55">
+                      {new Date(s.completedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      {' · '}
+                      {THEME_NAMES[s.roomTheme as ThemeId] ?? s.roomTheme}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right font-mono">
+                    <div className="font-bold text-cream-50">{s.durationMinutes} 分钟</div>
+                    <div className="text-[10px] text-amber-300">+{s.beansEarned} 豆</div>
+                  </div>
+                </div>
+              ))}
           </div>
         )}
       </div>
@@ -411,6 +641,7 @@ function RoomTab({ close }: { close: () => void }) {
   const router = useRouter();
   const roomId = useRoomStore((s) => s.roomId);
   const connection = useRoomStore((s) => s.connection);
+  const remoteCount = useRoomStore((s) => Object.keys(s.remote).length);
   const [code, setCode] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -448,7 +679,13 @@ function RoomTab({ close }: { close: () => void }) {
         </div>
         <div className="mt-2 flex items-center justify-between text-[11px] text-cream-200/70">
           <span>实时同步引擎</span>
-          <span>{connection === 'supabase' ? '🟢 Supabase Realtime 跨设备联机' : '🟡 本地多标签页联机 + 虚拟搭子'}</span>
+          <span>
+            {connection === 'supabase'
+              ? '🟢 Supabase Realtime 全局跨设备联机'
+              : connection === 'server'
+                ? `🟢 服务器实时联网（当前 ${remoteCount + 1} 位真人在线）`
+                : '🟡 本地多标签页联机 + 虚拟搭子'}
+          </span>
         </div>
         <div className="mt-3 flex gap-2">
           <button
@@ -589,6 +826,56 @@ function SettingsTab() {
           value={settings.strictMode}
           onChange={(v) => updateSettings({ strictMode: v })}
         />
+      </div>
+
+      {/* 数据库存储状态与退出登录 / 切换账号 */}
+      <div className="space-y-2.5 rounded-xl bg-black/25 p-3.5 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-semibold text-cream-100">
+            <Database className="h-4 w-4 text-amber-300" />
+            <span>数据存储与账号管理</span>
+          </div>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+              isCloudAuthEnabled()
+                ? 'bg-emerald-400/20 text-emerald-200'
+                : 'bg-amber-400/20 text-amber-200'
+            }`}
+          >
+            {isCloudAuthEnabled() ? '☁️ Supabase 云端数据库已连接' : '💾 浏览器本地持久化存储'}
+          </span>
+        </div>
+        <p className="text-[11px] leading-relaxed text-cream-200/70">
+          {isCloudAuthEnabled()
+            ? '当前已接入 Supabase Postgres 云端数据库，你的专注记录、签到、咖啡豆与手账会实时跨设备同步。'
+            : '当前运行在本机持久化模式（刷新浏览器不会丢失数据）；在 Cloud Run 环境变量填入 NEXT_PUBLIC_SUPABASE_URL 与 NEXT_PUBLIC_SUPABASE_ANON_KEY 即可零代码一键启用云端 Postgres 跨设备同步。'}
+        </p>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            onClick={() => {
+              useRoomStore.getState().setPanel(null);
+              useRoomStore.getState().setAuthOpen(true);
+            }}
+            className="flex-1 rounded-xl bg-white/10 py-2 text-xs font-semibold text-cream-100 transition hover:bg-white/18"
+          >
+            打开账号中心
+          </button>
+          <button
+            id="btn-settings-logout"
+            onClick={async () => {
+              await signOutAccount();
+              useRoomStore.getState().setPanel(null);
+              useRoomStore.getState().sitAt(null);
+              useUserStore.getState().logoutToGuest();
+              useRoomStore.getState().setAuthOpen(true);
+              useRoomStore.getState().toast('已安全退出当前账号，可切换其他账号或重新注册登录 👋', '👋');
+            }}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-500/20 py-2 text-xs font-bold text-rose-200 transition hover:bg-rose-500/35"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            退出登录 / 切换账号
+          </button>
+        </div>
       </div>
     </div>
   );

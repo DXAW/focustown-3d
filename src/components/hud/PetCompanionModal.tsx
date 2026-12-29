@@ -40,6 +40,9 @@ const SCENE_LINES: Record<ThemeId, string[]> = {
   harbor_cafe: ['灯塔的光一圈一圈扫过海面，小帆船摇呀摇，感觉时间都慢下来了～', '听见远处的海鸥了吗？它说你今天超厉害！'],
   manhattan_park: ['从高空落地窗看下去，中央公园的树海和第五大道的车灯倒影好治愈呀～', '雨夜里的曼哈顿灯火万家，我们就在这盏暖台灯下专心向前吧！'],
   nyc_winter: ['快看窗外！第五大道的巨型圣诞树和远处的帝国大厦都在飘雪里发光耶～', '对着窗外圣诞树许个愿，今天所有待办一定都会顺顺利利完成 🎄'],
+  jiangnan_teahouse: ['江南烟雨蒙蒙的，快看石拱桥下慢慢划过的乌篷船，一边围炉煮茶一边专注好惬意呀～', '听着细雨打在青瓦上，连心都静下来啦，累了就窝到沙发上陪我喝杯热茶吧 🍵'],
+  shanghai_bund: ['哇！窗外黄浦江对面的东方明珠和陆家嘴三件套亮起来啦，江上游船一闪一闪的～', '在外滩海派书廊里看夜景写东西，感觉整个人都充满干劲啦 ✨'],
+  beijing_siheyuan: ['故宫红墙配着满院子飘落的金色银杏叶，晒着北京秋天的太阳好舒服呀～', '金黄琉璃瓦在阳光下闪闪发光，今天也一起元气满满地冲刺目标吧 🍂'],
 };
 
 function generatePetReply(input: string, kind: PetKind, nickname: string, theme: ThemeId, focusMinToday: number): string {
